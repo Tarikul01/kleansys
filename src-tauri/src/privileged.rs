@@ -17,16 +17,18 @@ fn helper_installed() -> bool {
     std::fs::symlink_metadata(HELPER_PATH).is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0)
 }
 
-/// Run actions as root; one result per action, in order.
-pub async fn run(app: &AppHandle, actions: Vec<PrivAction>) -> Vec<Result<(), String>> {
+/// Run actions as root; one result per action, in order. A number is what the
+/// elevated side measured as freed.
+pub async fn run(app: &AppHandle, actions: Vec<PrivAction>) -> Vec<Result<Option<u64>, String>> {
     if actions.is_empty() {
         return vec![];
     }
-    if helper_installed() {
+    let results = if helper_installed() {
         run_helper(app, &actions).await
     } else {
         run_direct(app, actions).await
-    }
+    };
+    results.into_iter().map(|r| r.map(|()| None)).collect()
 }
 
 async fn run_helper(app: &AppHandle, actions: &[PrivAction]) -> Vec<Result<(), String>> {

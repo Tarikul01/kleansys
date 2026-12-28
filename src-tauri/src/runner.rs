@@ -64,8 +64,11 @@ pub async fn stream(
     query::clean_env(&mut std_cmd);
     if let Some(dir) = std::path::Path::new(program).parent().filter(|d| d.is_absolute()) {
         // Lets scripts such as pnpm find the node binary installed beside them.
-        let path = std::env::var("PATH").unwrap_or_default();
-        std_cmd.env("PATH", format!("{}:{path}", dir.display()));
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let dirs = std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&path));
+        if let Ok(path) = std::env::join_paths(dirs) {
+            std_cmd.env("PATH", path);
+        }
     }
     let mut child = Command::from(std_cmd)
         .args(args)
@@ -113,6 +116,8 @@ async fn forward(app: &AppHandle, pipe: impl AsyncRead + Unpin, stream: Stream) 
     lines
 }
 
+const TOOL_SUFFIXES: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
+
 /// Find a developer tool. Desktop launchers do not source shell profiles, so
 /// look in the usual per-user locations as well as PATH.
 pub fn find_tool(name: &str) -> Option<PathBuf> {
@@ -129,6 +134,6 @@ pub fn find_tool(name: &str) -> Option<PathBuf> {
     }
     dirs.into_iter()
         .filter(|d| d.is_absolute())
-        .map(|d| d.join(name))
+        .flat_map(|d| TOOL_SUFFIXES.iter().map(move |s| d.join(format!("{name}{s}"))))
         .find(|p| p.is_file())
 }

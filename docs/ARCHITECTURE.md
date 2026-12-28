@@ -8,6 +8,24 @@ Tauri backend (src-tauri/src)   unprivileged, owns scan results and paths
 kleansys-helper                 root, accepts typed actions only
 ```
 
+On Windows the web view is WebView2, and the privileged part is the app itself, started again through User
+Account Control. See [Windows](#windows).
+
+## Platforms
+
+One codebase serves both systems. `src-tauri/src/lib.rs` picks the files:
+
+| Part | Linux | Windows |
+| --- | --- | --- |
+| What can be cleaned | `scan.rs` | `windows/scan.rs` |
+| Installed apps | `apps.rs` | `windows/apps.rs` |
+| Services and startup | `services.rs` | `windows/services.rs` |
+| Privileged work | `privileged.rs`, `helper/src/linux.rs`, `helper/src/root.rs` | `windows/privileged.rs`, `helper/src/windows.rs` |
+| Speed up | none | `windows/tools.rs` |
+
+The rest is shared, including the cleaning engine (`cleaner.rs`) and the deletion checks (`safety.rs`). The
+interface asks the backend for the platform before it draws anything (`src/lib/platform.ts`).
+
 ## Cleaning flow
 
 1. `scan_items` measures everything and keeps the exact targets in backend memory.
@@ -16,7 +34,7 @@ kleansys-helper                 root, accepts typed actions only
 3. `clean_items` consumes the scan, so each scan can be used only once. `Item::narrow` reduces an item
    to its chosen parts and rejects numbers that were not in the scan.
 4. User-level deletions pass `safety::check_deletable` immediately before removal.
-5. Root actions are batched into one `pkexec` call, so there is one password prompt.
+5. Privileged actions are batched into one call, so there is one prompt.
 6. The UI scans again and reports what was freed.
 
 ### Parts
@@ -50,6 +68,16 @@ with a cleared environment, and deletes files without following symlinks.
 Without the `.deb` (AppImage or development) there is no installed helper. `privileged.rs` then
 plans in the app and runs each system binary through `pkexec`, which may prompt more than once.
 
+### Windows
+
+`privileged.rs` opens a named pipe for one run, then starts the installed program again as administrator
+with `--elevated <pipe>`. That process shows no window. It reads the actions from the pipe, checks each one,
+and writes its output and results back.
+
+An action never carries a path. It names an area, such as `UpdateCache`, and the elevated process finds the
+folder itself through Windows. The installer puts the program in `Program Files`, where a normal user cannot
+replace it.
+
 ## Events
 
 | Event | Payload | Used by |
@@ -60,9 +88,10 @@ plans in the app and runs each system binary through `pkexec`, which may prompt 
 ## Adding a cleaner item
 
 - **Developer cache:** add an entry to `CACHES` in `devcache.rs`.
-- **Browser:** add an entry to `BROWSERS` in `cleaner.rs`, including how to detect it running and
-  where its profiles are.
-- **Root item:** add a `PrivAction` variant, validate it in `plan`, and add a test that a bad
+- **Browser:** add an entry to `BROWSERS` in `scan.rs`, including how to detect it running and
+  where its profiles are. For Windows, use the list in `windows/scan.rs`.
+- **Windows system folder:** add a `SystemArea` in `helper/src/windows.rs`.
+- **Root item on Linux:** add a `PrivAction` variant, validate it in `plan`, and add a test that a bad
   request is refused.
 
 List only data the tool can recreate. Anything that may hold user data must be `Risk::Danger`.

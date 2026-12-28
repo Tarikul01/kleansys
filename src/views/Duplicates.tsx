@@ -6,6 +6,7 @@ import { Button, Check, Dialog, Empty, Notice, Page, Panel, Tabs } from "../comp
 import { api, type DuplicateProgress, type DuplicateReport, type FoundFile } from "../lib/api";
 import { bytes, message, plural, sum } from "../lib/format";
 import { useSelection, useTask } from "../lib/hooks";
+import { trashName } from "../lib/platform";
 
 const PAGE = 100;
 
@@ -103,7 +104,7 @@ export function Duplicates() {
       {busy === "scan" && <Progress progress={progress} />}
       {outcome && (
         <Notice kind={outcome.errors.length ? "warn" : "good"} onClose={() => setOutcome(null)}>
-          {plural(outcome.moved, "file")} moved to Trash. Empty the Trash to free the space.
+          {plural(outcome.moved, "file")} moved to the {trashName()}. Empty it in System cleaner to free the space.
           {outcome.errors.length > 0 && <ul className="mt-1.5 list-disc pl-4 text-muted">{outcome.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         </Notice>
       )}
@@ -130,7 +131,7 @@ export function Duplicates() {
               </Button>
             )}
             <Button tone="primary" busy={busy === "trash"} disabled={busy !== null || chosen.length === 0} onClick={() => setConfirming(true)}>
-              Move to Trash{chosen.length > 0 && ` (${bytes(sum(chosen, (f) => f.size))})`}
+              Move to {trashName()}{chosen.length > 0 && ` (${bytes(sum(chosen, (f) => f.size))})`}
             </Button>
           </div>
 
@@ -162,11 +163,11 @@ export function Duplicates() {
       )}
 
       {confirming && (
-        <Dialog title={`Move ${plural(chosen.length, "file")} to Trash?`} confirmLabel="Move to Trash" onClose={() => setConfirming(false)} onConfirm={trash}>
+        <Dialog title={`Move ${plural(chosen.length, "file")} to the ${trashName()}?`} confirmLabel={`Move to ${trashName()}`} onClose={() => setConfirming(false)} onConfirm={trash}>
           <ul className="max-h-60 overflow-y-auto rounded-md bg-base px-3 py-2 font-mono text-xs leading-5 select-text">
             {chosen.map((f) => <li key={f.path} className="break-all">{f.path}</li>)}
           </ul>
-          <p className="text-muted">You can restore them from the Trash.</p>
+          <p className="text-muted">You can restore them from the {trashName()}.</p>
         </Dialog>
       )}
     </Page>

@@ -1,3 +1,4 @@
+#[cfg_attr(windows, path = "windows/apps.rs")]
 mod apps;
 mod cleaner;
 mod devcache;
@@ -5,13 +6,22 @@ mod docker;
 mod duplicates;
 mod fsutil;
 mod monitor;
+#[cfg_attr(windows, path = "windows/privileged.rs")]
 mod privileged;
+mod processes;
 mod runner;
 mod safety;
+#[cfg_attr(windows, path = "windows/scan.rs")]
+mod scan;
+#[cfg_attr(windows, path = "windows/services.rs")]
 mod services;
+#[cfg(windows)]
+#[path = "windows/tools.rs"]
+mod tools;
 
 /// Web view defaults that suit a small, mostly static interface. Variables the
 /// user has already set win.
+#[cfg(unix)]
 fn tune_web_view() {
     for (name, value) in [
         // This flat UI gains nothing from GPU compositing. It more than doubles
@@ -31,7 +41,7 @@ fn tune_web_view() {
 /// per CPU core would only hold memory.
 fn limit_threads() {
     // SAFETY: mallopt only changes allocator settings; no other thread runs yet.
-    #[cfg(target_env = "gnu")]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
         nix::libc::mallopt(nix::libc::M_ARENA_MAX, 2);
     }
@@ -49,23 +59,46 @@ fn limit_threads() {
 /// Give memory freed by a large scan back to the system.
 pub fn release_memory() {
     // SAFETY: malloc_trim is thread-safe and only returns unused pages.
-    #[cfg(target_env = "gnu")]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
         nix::libc::malloc_trim(0);
     }
 }
 
+/// Which system the interface should speak about.
+#[tauri::command]
+fn platform() -> &'static str {
+    std::env::consts::OS
+}
+
+/// Windows starts this program a second time, as administrator, to carry out
+/// what the user confirmed. Returns the exit code in that case.
+pub fn elevated() -> Option<i32> {
+    #[cfg(windows)]
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if let [flag, pipe] = args.as_slice() {
+            if flag == privileged::ELEVATED_FLAG {
+                return Some(privileged::serve(pipe));
+            }
+        }
+    }
+    None
+}
+
 pub fn run() {
+    #[cfg(unix)]
     tune_web_view();
     limit_threads();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(monitor::MonitorState::default())
-        .manage(services::ProcessState::default())
+        .manage(processes::ProcessState::default())
         .manage(cleaner::CleanerState::default())
         .manage(apps::AppsState::default())
         .manage(duplicates::DuplicateState::default())
         .invoke_handler(tauri::generate_handler![
+            platform,
             monitor::system_info,
             monitor::metrics,
             cleaner::scan_items,
@@ -82,8 +115,8 @@ pub fn run() {
             docker::docker_remove_volumes,
             docker::docker_prune_networks,
             docker::docker_prune_build_cache,
-            services::list_processes,
-            services::signal_process,
+            processes::list_processes,
+            processes::signal_process,
             services::list_services,
             services::control_service,
             services::list_autostart,
@@ -92,6 +125,18 @@ pub fn run() {
             duplicates::find_duplicates,
             duplicates::cancel_duplicate_scan,
             duplicates::trash_files,
+            #[cfg(windows)]
+            tools::performance,
+            #[cfg(windows)]
+            tools::set_power_plan,
+            #[cfg(windows)]
+            tools::set_effect,
+            #[cfg(windows)]
+            tools::flush_dns,
+            #[cfg(windows)]
+            tools::run_tool,
+            #[cfg(windows)]
+            tools::open_settings,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start KleanSys");

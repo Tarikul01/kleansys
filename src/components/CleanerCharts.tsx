@@ -6,6 +6,9 @@ import { Panel } from "./ui";
 
 /** A category keeps its colour whatever the scan finds. */
 const COLORS: Record<string, string> = {
+  Trash: "var(--color-series-6)",
+  "Recycle Bin": "var(--color-series-6)",
+  "Windows & updates": "var(--color-series-1)",
   "Packages & kernels": "var(--color-series-1)",
   "Snap & Flatpak": "var(--color-series-2)",
   "Logs & temporary files": "var(--color-series-3)",
@@ -14,6 +17,7 @@ const COLORS: Record<string, string> = {
   JavaScript: "var(--color-series-1)",
   Python: "var(--color-series-2)",
   "Rust & Go": "var(--color-series-3)",
+  ".NET & Java": "var(--color-series-5)",
   "Editors & IDEs": "var(--color-series-4)",
 };
 const color = (category: string) => COLORS[category] ?? "var(--color-muted)";

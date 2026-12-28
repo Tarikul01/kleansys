@@ -3,9 +3,12 @@
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System, UpdateKind};
+#[cfg(unix)]
+use sysinfo::Signal;
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, Uid, UpdateKind};
 use walkdir::WalkDir;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,12 +74,24 @@ fn tally(path: &Path) -> Tally {
         .flatten()
     {
         let Ok(m) = entry.metadata() else { continue };
+        #[cfg(windows)]
+        if m.is_file() {
+            t.usage.files += 1;
+            // A file that lives in the cloud takes no space here.
+            t.usage.bytes += if is_online_only(&m) { 0 } else { m.len() };
+        }
+        #[cfg(unix)]
         let bytes = m.blocks() * 512;
+        #[cfg(unix)]
         if m.is_dir() {
             t.usage.bytes += bytes;
             continue;
         }
-        t.usage.files += 1;
+        #[cfg(unix)]
+        {
+            t.usage.files += 1;
+        }
+        #[cfg(unix)]
         if m.nlink() > 1 {
             t.linked.entry((m.dev(), m.ino())).or_insert((0, m.nlink(), bytes)).0 += 1;
         } else {
@@ -95,7 +110,40 @@ pub fn children(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// `dir` followed by the parts of `relative`, which uses `/` on every system.
+pub fn under(dir: &Path, relative: &str) -> PathBuf {
+    let mut path = dir.to_path_buf();
+    path.extend(relative.split('/'));
+    path
+}
+
+/// OneDrive and similar show files that are downloaded once they are opened.
+#[cfg(windows)]
+pub fn is_online_only(m: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const OFFLINE: u32 = 0x1000;
+    const RECALL_ON_OPEN: u32 = 0x4_0000;
+    const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+    m.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0
+}
+
+/// Delete a file, link or folder. Links are removed, never followed.
+#[cfg(windows)]
+pub fn remove(path: &Path) -> std::io::Result<()> {
+    let kind = fs::symlink_metadata(path)?.file_type();
+    if kind.is_symlink() {
+        // A link to a folder has to be removed as a folder.
+        return fs::remove_dir(path).or_else(|_| fs::remove_file(path));
+    }
+    if kind.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
 /// Delete a file, symlink or directory tree. Never follows symlinks.
+#[cfg(unix)]
 pub fn remove(path: &Path) -> std::io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_dir() {
@@ -144,11 +192,47 @@ impl Program {
     }
 }
 
+/// Name and location in one form for all systems: lowercase, with `/`, and
+/// without `.exe` in the name.
 fn identity(p: &Process) -> (String, String) {
-    (
-        p.name().to_string_lossy().to_lowercase(),
-        p.exe().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default(),
-    )
+    let name = p.name().to_string_lossy().to_lowercase();
+    let exe = p.exe().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    #[cfg(windows)]
+    let (name, exe) = (
+        name.strip_suffix(".exe").unwrap_or(&name).to_string(),
+        exe.replace('\\', "/"),
+    );
+    (name, exe)
+}
+
+/// The user this program runs as.
+pub fn me() -> Option<Uid> {
+    let pid = sysinfo::get_current_pid().ok()?;
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        false,
+        ProcessRefreshKind::nothing()
+            .with_user(UpdateKind::Always)
+            .without_tasks(),
+    );
+    sys.process(pid)?.user_id().cloned()
+}
+
+/// Ask a program to exit, so that it can save its work first.
+pub fn ask_to_exit(p: &Process) -> bool {
+    #[cfg(unix)]
+    return p.kill_with(Signal::Term) == Some(true);
+    // Closes its windows, like clicking the X.
+    #[cfg(windows)]
+    kleansys_helper::system_program("taskkill.exe").is_ok_and(|kill| {
+        kleansys_helper::query::run(
+            &kill.to_string_lossy(),
+            &["/PID", &p.pid().to_string()],
+            std::time::Duration::from_secs(10),
+        )
+        .is_ok_and(|out| out.success)
+    })
 }
 
 pub struct Running(Vec<(String, String)>);
@@ -175,6 +259,7 @@ impl Running {
 
 /// Whether a program is using `path`: something in it is open, or it holds a
 /// socket or pipe. `open` comes from [`open_paths`].
+#[cfg(unix)]
 pub fn in_use(path: &Path, open: &HashSet<PathBuf>) -> bool {
     use std::os::unix::fs::FileTypeExt;
     open.iter().any(|o| o.starts_with(path))
@@ -183,6 +268,23 @@ pub fn in_use(path: &Path, open: &HashSet<PathBuf>) -> bool {
             .into_iter()
             .flatten()
             .any(|e| e.file_type().is_socket() || e.file_type().is_fifo())
+}
+
+/// Whether a program is using `path`: Windows then refuses to open some file in
+/// it exclusively. `open` is not needed.
+#[cfg(windows)]
+pub fn in_use(path: &Path, _open: &HashSet<PathBuf>) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARING_VIOLATION: i32 = 32;
+    WalkDir::new(path)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file() && !e.metadata().is_ok_and(|m| is_online_only(&m)))
+        .any(|e| {
+            let opened = fs::OpenOptions::new().read(true).share_mode(0).open(e.path());
+            opened.is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION))
+        })
 }
 
 /// Ask a program of this user to exit and wait until it has.
@@ -196,11 +298,11 @@ pub fn close(program: &Program) -> Result<(), String> {
             .with_user(UpdateKind::Always)
             .without_tasks(),
     );
-    let me = nix::unistd::getuid().as_raw();
+    let me = me();
     let matching: HashSet<Pid> = sys
         .processes()
         .values()
-        .filter(|p| p.user_id().is_some_and(|u| **u == me) && program.is_installed_at(&identity(p).1))
+        .filter(|p| me.is_some() && p.user_id() == me.as_ref() && program.is_installed_at(&identity(p).1))
         .map(|p| p.pid())
         .collect();
     // Only the main process: it saves the session and stops its own helpers.
@@ -209,7 +311,7 @@ pub fn close(program: &Program) -> Result<(), String> {
             .process(*pid)
             .filter(|p| !p.parent().is_some_and(|q| matching.contains(&q)))
         {
-            p.kill_with(Signal::Term);
+            ask_to_exit(p);
         }
     }
     for _ in 0..50 {
@@ -228,7 +330,14 @@ pub fn close(program: &Program) -> Result<(), String> {
     ))
 }
 
+/// Windows cannot list this cheaply; [`in_use`] asks about each file instead.
+#[cfg(windows)]
+pub fn open_paths() -> HashSet<PathBuf> {
+    HashSet::new()
+}
+
 /// Every path held open by processes we can inspect (fds, cwd, executable).
+#[cfg(unix)]
 pub fn open_paths() -> HashSet<PathBuf> {
     let mut open = HashSet::new();
     for proc_dir in children(Path::new("/proc")) {
@@ -252,7 +361,7 @@ pub fn open_paths() -> HashSet<PathBuf> {
     open
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

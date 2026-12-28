@@ -32,14 +32,15 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | --- | --- | --- | --- |
 | B1 | Dry-run scan with sizes; cleans only selected items | `cleaner.rs`, `CleanerPanel.tsx` | Tested |
 | B1a | Choose separate parts of an item, such as only the logs of a browser | `cleaner.rs`, `CleanerPanel.tsx` | Tested (browser, Trash, crash reports, residual configs) |
-| B2 | APT cache, orphaned packages, residual configs | `cleaner.rs`, `helper/src/packages.rs` | Tested |
+| B2 | APT cache, orphaned packages, residual configs | `scan.rs`, `helper/src/packages.rs` | Tested |
 | B3 | Old kernels, keeping the running one and one fallback | `helper/src/packages.rs` | Selection tested; removal built |
 | B4 | Disabled snaps, unused Flatpak runtimes, leftover Flatpak data | `cleaner.rs` | Parsing tested; removal built |
-| B5 | Journal, rotated logs, crash reports, `/tmp` | `cleaner.rs`, `helper/src/sysfiles.rs` | Rotated logs and crash reports tested; journal and `/tmp` removal built |
+| B5 | Journal, rotated logs, crash reports, `/tmp` | `scan.rs`, `helper/src/sysfiles.rs` | Rotated logs and crash reports tested; journal and `/tmp` removal built |
+| B6a | Trash has its own checkbox at the top, shown even when empty | `scan.rs`, `CleanerPanel.tsx` | Tested |
 | B6 | Thumbnails, Trash, broken links, recent files | `cleaner.rs` | Tested |
 | B7 | Browser caches, skipped while the browser runs | `cleaner.rs`, `fsutil.rs` | Tested (Firefox cleaned, running Chrome skipped) |
 | B9 | App caches in `~/.cache`, leaving out those in use | `cleaner.rs` | Tested |
-| B10 | Empty current system logs in place | `cleaner.rs`, `helper/src/sysfiles.rs` | Tested |
+| B10 | Empty current system logs in place | `scan.rs`, `helper/src/sysfiles.rs` | Tested |
 | B11 | Close a running browser on request, then scan again | `fsutil.rs`, `CleanerPanel.tsx` | Tested with a stand-in process |
 | B8 | Charts of the space by category, the largest items and the selected share | `CleanerCharts.tsx` | Tested |
 
@@ -81,6 +82,26 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | F2 | Disk, home folder, memory and CPU use of each app | `apps.rs`, `Apps.tsx` | Tested for APT apps; Snap and Flatpak use built |
 | F3 | Uninstall with settings, caches and data | same, `helper/` | Tested for APT apps; Snap and Flatpak built |
 | F4 | Refuse system parts, databases and running apps | `helper/src/packages.rs`, `apps.rs` | Tested |
+
+## G. Windows
+
+"Tested" here means on Windows Server 2025 (GitHub's build machine), with the installed app or an automated test.
+That machine runs as administrator, so Windows never showed its permission prompt.
+
+| # | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| G1 | Installer and uninstaller | `tauri.windows.conf.json` | Tested; installing WebView2 where it is missing is built |
+| G2 | Recycle Bin, Windows Update files, temporary files, setup and event logs | `windows/scan.rs`, `helper/src/windows.rs` | Tested |
+| G3 | Crash dumps, app caches, thumbnails, browser caches | same | Scan tested; cleaning tested on sample files only |
+| G4 | Administrator work through User Account Control | `windows/privileged.rs` | Tested without the prompt |
+| G5 | Services; critical ones protected | `windows/services.rs` | Stop, start and refusal tested |
+| G6 | Startup apps | same | Tested for the current user; for all users built |
+| G7 | Installed desktop and Store apps, with uninstall | `windows/apps.rs` | List tested; uninstall tested with a sample app |
+| G8 | Transparency, animations, DNS cache | `windows/tools.rs` | Tested |
+| G9 | Power plan, drive optimization, Windows repair, removing replaced parts | same | Built |
+| G10 | Trying it on Windows 10 and 11 | | Open |
+
+The first list of installed apps took 45 seconds on that machine, which holds over 60 large developer tools.
 
 ## Idle memory (P2)
 

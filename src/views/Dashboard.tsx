@@ -6,6 +6,7 @@ import { Notice, Page, Panel } from "../components/ui";
 import { api, type Metrics, type SystemInfo } from "../lib/api";
 import { bytes, duration, memory, message, percent, plural } from "../lib/format";
 import { usePolling } from "../lib/hooks";
+import { isWindows } from "../lib/platform";
 
 const INTERVAL = 1500;
 type Rates = Pick<Metrics, "netDown" | "netUp" | "diskRead" | "diskWrite">;
@@ -38,12 +39,12 @@ export function Dashboard({ active, go }: { active: boolean; go: (id: string) =>
   const values = (key: keyof Rates) => history.map((h) => h[key]);
   const temp = (t: number | null | undefined) => (t == null ? "No sensor" : `${Math.round(t)} °C`);
   const facts: [string, string | undefined][] = [
-    ["Distribution", info?.distro],
-    ["Kernel", info?.kernel],
+    [isWindows ? "System" : "Distribution", info?.distro],
+    [isWindows ? "Build" : "Kernel", info?.kernel],
     ["Hostname", info?.hostname],
     ["Uptime", now ? duration(now.uptime) : undefined],
     ["Processor", info ? `${info.cpuModel || info.arch} (${info.cores} threads)` : undefined],
-    ["Load average", now?.load.map((l) => l.toFixed(2)).join("  ")],
+    ...(isWindows ? [] : [["Load average", now?.load.map((l) => l.toFixed(2)).join("  ")] as [string, string | undefined]]),
     ["CPU temperature", now ? temp(now.cpuTemp) : undefined],
     ["GPU temperature", now ? temp(now.gpuTemp) : undefined],
   ];
@@ -55,7 +56,7 @@ export function Dashboard({ active, go }: { active: boolean; go: (id: string) =>
         <Gauge label="CPU" value={now?.cpuTotal ?? 0} detail={now ? `${now.cpuCores.length} threads` : "Reading…"} />
         <Gauge label="Memory" value={now ? percent(now.memory) : 0} detail={now ? `${memory(now.memory.used)} of ${memory(now.memory.total)}` : "Reading…"} />
         <Gauge
-          label="Swap"
+          label={isWindows ? "Page file" : "Swap"}
           value={now ? percent(now.swap) : 0}
           detail={!now ? "Reading…" : now.swap.total ? `${memory(now.swap.used)} of ${memory(now.swap.total)}` : "Not configured"}
         />
@@ -70,7 +71,7 @@ export function Dashboard({ active, go }: { active: boolean; go: (id: string) =>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">Installed apps</span>
           <span className="block text-xs text-muted">
-            {apps ? `${bytes(apps.size)} on disk · plus ${plural(apps.system, "system app")} · ${plural(apps.packages, "package")} in total` : "See what each one uses, or uninstall it"}
+            {apps ? `${bytes(apps.size)} on disk · plus ${plural(apps.system, "system app")}${isWindows ? "" : " · "}${isWindows ? "" : `${plural(apps.packages, "package")} in total`}` : "See what each one uses, or uninstall it"}
           </span>
         </span>
         <span className="flex items-center gap-1 text-muted">View all <ChevronRight size={16} /></span>

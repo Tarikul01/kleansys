@@ -23,6 +23,13 @@ const LEAKY_ENV: &[&str] = &[
 ];
 
 pub fn clean_env(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Console programs would otherwise flash a window.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     cmd.env("LC_ALL", "C").env("LANGUAGE", "C");
     if std::env::var_os("APPDIR").is_some() {
         for var in LEAKY_ENV {

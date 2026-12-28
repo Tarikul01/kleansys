@@ -1642,8 +1642,9 @@ dependencies = [
 
 [[package]]
 name = "kleansys"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
+ "dunce",
  "kleansys-helper",
  "nix",
  "rayon",
@@ -1658,15 +1659,21 @@ dependencies = [
  "tokio",
  "trash",
  "walkdir",
+ "winapi-util",
+ "windows 0.61.3",
+ "winreg",
 ]
 
 [[package]]
 name = "kleansys-helper"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "nix",
  "serde",
  "serde_json",
+ "walkdir",
+ "windows 0.61.3",
+ "winreg",
 ]
 
 [[package]]

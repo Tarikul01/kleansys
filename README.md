@@ -4,18 +4,29 @@
 
 # KleanSys
 
-**See what fills your Linux disk. Choose exactly what goes.**
+**See what fills your disk. Choose exactly what goes.**
 
-A system monitor and cleaner for Ubuntu and Debian that deletes nothing until you confirm.
+A system monitor and cleaner for Windows, Ubuntu and Debian that deletes nothing until you confirm.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
-![Version 0.4.0](https://img.shields.io/badge/version-0.4.0-2fb8a0)
+![Version 0.5.0](https://img.shields.io/badge/version-0.5.0-2fb8a0)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
 ![Built with Rust](https://img.shields.io/badge/Rust-333?logo=rust&logoColor=white)
 ![Built with Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
 
-[Installation](#installation) · [User guide](#user-guide) · [Safety](#safety) · [FAQ](#faq) · [Contributing](#contributing)
+[Download](#download) · [Installation](#installation) · [User guide](#user-guide) · [Safety](#safety) · [FAQ](#faq) · [Contributing](#contributing)
+
+## Download
+
+| Ubuntu / Debian | Windows |
+| :---: | :---: |
+| **[⬇ Download for Ubuntu](https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Ubuntu.deb)** | **[⬇ Download for Windows](https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Windows-Setup.exe)** |
+| Ubuntu 22.04+, Debian 12+ (64-bit) | Windows 10 and 11 (64-bit) |
+| `KleanSys-Ubuntu.deb` | `KleanSys-Windows-Setup.exe` |
+| [How to install](#ubuntu-and-debian) | [How to install](#windows) |
+| [`ubuntu` branch](https://github.com/Tarikul01/kleansys/tree/ubuntu) | [`windows` branch](https://github.com/Tarikul01/kleansys/tree/windows) |
 
 <img src="docs/images/dashboard.png" width="850" alt="KleanSys dashboard with CPU, memory, swap and disk gauges">
 
@@ -23,38 +34,52 @@ A system monitor and cleaner for Ubuntu and Debian that deletes nothing until yo
 
 ## About
 
-Caches, old packages, logs and forgotten Docker images quietly fill a Linux disk. Clearing them by hand
-means remembering a dozen commands, and one wrong path can cost you real data.
+Caches, old packages, logs and forgotten Docker images quietly fill a disk. Clearing them by hand means
+remembering a dozen places and commands, and one wrong path can cost you real data.
 
 KleanSys puts that work in one window. It scans your system, shows what each item is and how much space
 it takes, and lets you pick, down to a single log file or one part of a browser cache. The app runs as
-your normal user and asks for your password only when an action needs it.
+your normal user and asks for administrator rights only when an action needs them.
 
 ## Features
 
 - 📊 **Live dashboard:** CPU per thread, memory, swap, disks, network, disk activity and temperatures.
-- 🧹 **System cleaner:** package leftovers, old kernels and snaps, logs, crash reports, Trash, and app and browser caches.
+- 🧹 **System cleaner:** Trash, logs, temporary files, crash reports, and app and browser caches. On Linux also
+  package leftovers, old kernels and snaps; on Windows also Windows Update files.
 - 📦 **Installed apps:** see the disk, memory and CPU each app uses, and uninstall it together with its settings, caches and data.
+- 🚀 **Speed up (Windows):** startup apps, power plan, visual effects, drive optimization and Windows repair.
 - 🐳 **Docker cleanup:** one button for what is safe to remove, and a plain explanation of everything else.
-- 🛠️ **Developer caches:** npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code and JetBrains.
-- ⚙️ **Processes and services:** end processes, control systemd services and choose what starts at login.
+- 🛠️ **Developer caches:** npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, NuGet, Gradle, VS Code and JetBrains.
+- ⚙️ **Processes and services:** end processes, control system services and choose what starts when you log in.
 - 🔍 **Duplicate finder:** exact copies and files over 500 MB, moved to Trash.
 - 💻 **Nothing hidden:** a terminal drawer shows the output of cleanup commands as they run.
 
 ## Installation
 
-KleanSys runs on Ubuntu 22.04 or later and Debian 12 or later, on a 64-bit PC (amd64).
+KleanSys runs on 64-bit PCs (amd64). Get the file for your system from the [download table](#download).
 
-### Install the `.deb` package (recommended)
+### Windows
 
-**1. Download** `kleansys_<version>_amd64.deb` from the
-[latest release](https://github.com/Tarikul01/kleansys/releases/latest).
+1. **Download** `KleanSys-Windows-Setup.exe` and open it.
+2. If Windows shows **"Windows protected your PC"**, click **More info**, then **Run anyway**. It appears
+   because the installer is not signed with a paid certificate yet. Run it only if you downloaded it from
+   this page.
+3. Click **Yes** when Windows asks for permission, then follow the installer.
+4. **Start** KleanSys from the Start menu.
+
+Do not use "Run as administrator". KleanSys asks for permission when it needs it.
+
+To **update**, download and run the new installer. To **uninstall**, open **Settings > Apps > Installed apps**.
+
+### Ubuntu and Debian
+
+**1. Download** [`KleanSys-Ubuntu.deb`](https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Ubuntu.deb).
 
 **2. Install it.** Go to the folder that holds the downloaded file, usually `Downloads`:
 
 ```sh
 cd ~/Downloads
-sudo apt install ./kleansys_*_amd64.deb
+sudo apt install ./KleanSys-Ubuntu.deb
 ```
 
 `Unsupported file` means the package is not in the current folder. Run `ls *.deb` to check.
@@ -67,18 +92,18 @@ kleansys
 
 Do not start KleanSys with `sudo`. It asks for your password when it needs it.
 
-To **update**, download the new package and install it the same way. Delete the old file first, so that
-only one matches the command.
+To **update**, download the new package and install it the same way. Delete the old file first, or your
+browser saves the new one under another name.
 
 <details>
 <summary><b>Run the AppImage without installing</b></summary>
 
-Download the `.AppImage` from the [latest release](https://github.com/Tarikul01/kleansys/releases/latest), then:
+Download [`KleanSys-Ubuntu.AppImage`](https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Ubuntu.AppImage), then:
 
 ```sh
 cd ~/Downloads
-chmod +x kleansys_*_amd64.AppImage
-./kleansys_*_amd64.AppImage
+chmod +x KleanSys-Ubuntu.AppImage
+./KleanSys-Ubuntu.AppImage
 ```
 
 If it reports that FUSE is missing, add `--appimage-extract-and-run`. The AppImage may ask for your
@@ -89,7 +114,7 @@ password once per action instead of once per cleanup.
 <details>
 <summary><b>Check your download</b></summary>
 
-Download `SHA256SUMS` from the same release into the same folder, then:
+Download [`SHA256SUMS`](https://github.com/Tarikul01/kleansys/releases/latest/download/SHA256SUMS) into the same folder, then:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -109,6 +134,9 @@ scripts/docker-build.sh
 sudo apt install ./src-tauri/target/release/bundle/deb/kleansys_*_amd64.deb
 ```
 
+For the Windows installer, run `scripts/windows-build.sh` instead. It also works on Linux, and writes the
+installer to `src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/`.
+
 <details>
 <summary><b>Build without Docker</b></summary>
 
@@ -123,7 +151,7 @@ The packages are written to `src-tauri/target/release/bundle/`.
 
 </details>
 
-### Uninstall
+### Uninstall on Linux
 
 ```sh
 sudo apt remove kleansys
@@ -131,7 +159,8 @@ sudo apt remove kleansys
 
 ## User guide
 
-One section per screen, in the order of the menu on the left.
+One section per screen, in the order of the menu on the left. The screens are the same on Windows and Linux,
+except that **Speed up** is only on Windows. Most pictures show Linux.
 
 | I want to… | Open |
 | --- | --- |
@@ -140,8 +169,9 @@ One section per screen, in the order of the menu on the left.
 | Remove an app and everything it saved | [Installed apps](#3-installed-apps) |
 | Shrink Docker | [Docker](#4-docker) |
 | Clear npm, pip, Cargo or VS Code caches | [Developer caches](#5-developer-caches) |
-| Stop a frozen app, or speed up login | [Processes and services](#6-processes-and-services) |
-| Find copies of the same photo or video | [Duplicate files](#7-duplicate-files) |
+| Make Windows faster | [Speed up](#6-speed-up-windows) |
+| Stop a frozen app, or speed up login | [Processes and services](#7-processes-and-services) |
+| Find copies of the same photo or video | [Duplicate files](#8-duplicate-files) |
 
 ### 1. Dashboard
 
@@ -167,6 +197,9 @@ One section per screen, in the order of the menu on the left.
 Recommended items are caches that are rebuilt or downloaded again, superseded snap revisions, old logs and
 crash reports. Items marked **Review first** or **May hold personal data** are never ticked for you.
 
+To **empty the Trash** (the Recycle Bin on Windows), tick it at the top of the list. It is never ticked for you,
+because emptied files cannot be restored.
+
 To clean only part of an item, open its **parts**. Here only the compiled scripts and crash logs of
 Brave are selected:
 
@@ -180,7 +213,7 @@ Brave are selected:
 | Browser caches | Web pages, compiled scripts, graphics cache, crash logs |
 | VS Code, JetBrains, npm, Poetry, Cargo | Each cache or log folder |
 | App caches in `~/.cache` | Each app |
-| Trash, temporary files, broken links | Each entry |
+| Trash or Recycle Bin, temporary files, broken links | Each entry |
 | Rotated logs, current logs, crash reports | Each file |
 | Residual package configs | Each package |
 | Old kernels and snap revisions | Each version |
@@ -188,6 +221,24 @@ Brave are selected:
 A few items are all or nothing, because one command removes them or their files depend on each other:
 the APT cache, orphaned packages, the systemd journal, unused Flatpak runtimes, the pnpm store, and the
 uv and Go build caches.
+
+</details>
+
+<details>
+<summary><b>What it cleans on Windows</b></summary>
+
+<img src="docs/images/cleaner-windows.png" width="850" alt="System cleaner on Windows with the Recycle Bin ticked">
+
+| Group | What it holds |
+| --- | --- |
+| Recycle Bin | Files you deleted, on every drive |
+| Windows & updates | Downloaded update files, Windows temporary files, crash dumps, error reports and setup logs |
+| Logs & temporary files | Application, System and Setup event logs, and your temporary files |
+| Application caches | Caches of apps such as Teams, Discord and Spotify, Store apps, and thumbnails |
+| Privacy & browsers | Browser caches and the list of recent files |
+
+The Security event log is never cleared. To remove a previous version of Windows, use
+**Speed up > More in Windows Settings**, because Windows has to do that itself.
 
 </details>
 
@@ -203,7 +254,8 @@ uv and Go build caches.
    files you want to keep.
 4. Confirm. Ticked files are deleted permanently, including saved logins and history.
 
-It covers APT, Snap and Flatpak apps. Files are matched by the app's own name, so an app that stores data
+It covers APT, Snap and Flatpak apps, and on Windows both desktop and Microsoft Store apps. For a Windows
+desktop app, its own uninstaller opens; finish it, and KleanSys then deletes the ticked files. Files are matched by the app's own name, so an app that stores data
 under a different name may leave something behind. System apps that your desktop needs, such as
 Settings, Files and System Monitor, are listed separately and cannot be uninstalled. Databases and container
 engines are locked too.
@@ -226,7 +278,7 @@ items in the sections below it.
 | Networks not in use | Unused networks | Check first | Docker Compose creates its networks again. Ones you made by hand must be made again |
 | App data not in use | Dangling volumes | Deletes data | The data, often a database, is gone for good |
 
-**Does it affect anything else?** No. It changes only Docker. Your personal files, other apps and Ubuntu are not
+**Does it affect anything else?** No. It changes only Docker. Your personal files, other apps and your system are not
 touched, and running containers are never removed.
 
 ### 5. Developer caches
@@ -238,7 +290,26 @@ touched, and running containers are never removed.
 It works like the system cleaner: scan, tick, clean. The tools download or build these files again when they
 need them, so the next install or build takes longer. Your projects are not touched.
 
-### 6. Processes and services
+### 6. Speed up (Windows)
+
+<img src="docs/images/speedup.png" width="850" alt="Speed up screen on Windows with startup apps, visual effects, power plan and maintenance">
+
+**Use it when** Windows starts slowly or feels sluggish.
+
+| What | What it does |
+| --- | --- |
+| Fewer apps at startup | Opens the list of apps that start with Windows. This usually helps the most |
+| Clear the DNS cache | Helps when some websites do not load |
+| Transparency and animations | Switch them off on a computer with weak graphics |
+| Power plan | High performance is faster, but uses more battery |
+| Optimize the Windows drive | Trims an SSD or defragments a hard disk |
+| Repair Windows files | Replaces damaged Windows files. Takes 10 to 30 minutes |
+| Remove replaced Windows parts | Deletes what updates left behind. Often frees several GB |
+
+There is no registry cleaner and no "RAM booster". Neither makes Windows faster, and cleaning the registry can
+break programs.
+
+### 7. Processes and services
 
 <img src="docs/images/processes.png" width="850" alt="Process list with CPU and memory use and buttons to end or kill a process">
 
@@ -251,7 +322,7 @@ need them, so the next install or build takes longer. Your projects are not touc
 
 <img src="docs/images/startup.png" width="850" alt="Startup apps with a switch for each app">
 
-### 7. Duplicate files
+### 8. Duplicate files
 
 <img src="docs/images/duplicates.png" width="850" alt="Duplicate files view with three identical files">
 
@@ -259,7 +330,7 @@ need them, so the next install or build takes longer. Your projects are not touc
 
 1. Click **Add folder** to choose where to look, then **Find files**.
 2. Tick the copies to remove, or click **Select all but oldest**. One copy always stays.
-3. Click **Move to Trash**. Empty the Trash to free the space.
+3. Click **Move to Trash**. Empty the Trash in System cleaner to free the space.
 
 The **Large files** tab lists files over 500 MB.
 
@@ -268,17 +339,19 @@ The **Large files** tab lists files over 500 MB.
 A cleaner is only useful if you can trust it.
 
 - **You see it first.** Only what was scanned and ticked can be removed.
-- **It does not run as root.** A small separate helper does root work through Polkit. It accepts a fixed
-  list of actions, never commands, and checks each one itself.
+- **It does not run as administrator.** A small separate process does that work after you allow it, through
+  Polkit on Linux and User Account Control on Windows. It accepts a fixed list of actions, never commands,
+  and checks each one itself.
 - **Your browser data stays.** Cleaning never touches logins, history, bookmarks or cookies. Only
   uninstalling the browser with its files removes them.
-- **Your system still boots.** The running kernel and one fallback are always kept.
+- **Your system still starts.** On Linux the running kernel and one fallback are always kept. Services that
+  Windows needs cannot be stopped.
 - **Your databases stay.** Leftover configs of database packages are skipped, and Docker volumes are
   removed only after you type `DELETE`.
 - **Deletions cannot wander.** Every path is checked just before removal, including through symlinks.
 - **One copy always remains** when you remove duplicates.
 
-Duplicates, large files and leftover Flatpak data go to Trash. **Everything else is deleted permanently**,
+Duplicates, large files and leftover Flatpak data go to Trash or the Recycle Bin. **Everything else is deleted permanently**,
 so check the list before you confirm.
 
 ## FAQ
@@ -302,25 +375,37 @@ or close it yourself and click **Scan again**.
 </details>
 
 <details>
-<summary><b>Why does it ask for my password?</b></summary>
+<summary><b>Why does it ask for my password or permission?</b></summary>
 
-Packages, system logs and services belong to root. Items that need your password show a lock icon.
+Packages, system logs and services belong to the system. Items that need administrator rights show a lock icon.
 
 </details>
 
 <details>
 <summary><b>How much memory does it use?</b></summary>
 
-About 210 MB, and under 1% of one CPU core on the dashboard. Most of the memory is WebKitGTK, the web view it
+On Linux about 210 MB, and under 1% of one CPU core on the dashboard. Most of the memory is WebKitGTK, the web view it
 is built on. Process lists that show more count shared libraries again for each process.
 
 </details>
 
 <details>
-<summary><b>The interface feels slow. What can I do?</b></summary>
+<summary><b>The interface feels slow on Linux. What can I do?</b></summary>
 
 GPU compositing is off by default to save memory. Turn it on with
 `WEBKIT_DISABLE_COMPOSITING_MODE=0 kleansys`.
+
+</details>
+
+<details>
+<summary><b>Windows says the installer is from an unknown publisher. Is it safe?</b></summary>
+
+Windows says this about every installer without a paid signing certificate. To be sure your copy is genuine, compare
+its checksum with `SHA256SUMS` from the same release:
+
+```powershell
+Get-FileHash .\KleanSys-Windows-Setup.exe
+```
 
 </details>
 
@@ -333,7 +418,8 @@ No. Package cleaning relies on APT and dpkg, and KleanSys is tested only on Ubun
 
 ## Project status
 
-KleanSys is at version 0.4.0. The main features work, but some removals, such as old kernels, snaps and
+KleanSys is at version 0.5.0. The Windows version is new. It passes its tests and
+a trial run on Windows Server 2025, but has not been tried on Windows 10 or 11 yet. The main features work, but some removals, such as old kernels, snaps and
 Flatpak runtimes, have not yet been tested on a real system.
 [Requirements and status](docs/REQUIREMENTS.md) lists what has been tested and what has not.
 

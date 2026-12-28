@@ -7,13 +7,13 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.ref }}
 
 jobs:
-  release:
+  linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -37,10 +37,63 @@ jobs:
       - name: Build the packages
         run: scripts/docker-build.sh
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Lint and test
+        working-directory: src-tauri
+        shell: bash
+        run: |
+          rustup component add clippy
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace -- --include-ignored
+
+      - name: Build the installer
+        run: npm run tauri build -- --bundles nsis
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          if-no-files-found: error
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+
       - name: Collect the packages
         run: |
           mkdir release
-          cp src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/appimage/*.AppImage release/
+          mv packages/linux/deb/*.deb release/KleanSys-Ubuntu.deb
+          mv packages/linux/appimage/*.AppImage release/KleanSys-Ubuntu.AppImage
+          mv packages/windows/*-setup.exe release/KleanSys-Windows-Setup.exe
           cd release
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
@@ -50,3 +103,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "KleanSys $GITHUB_REF_NAME" --generate-notes
+
+      # Each branch holds one commit: the newest app and how to install it.
+      - name: Update the ubuntu and windows branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          publish() {
+            dir=$(mktemp -d)
+            cp "release/$2" "$dir/"
+            sed "s/VERSION/$GITHUB_REF_NAME/" "packaging/branches/$1.md" > "$dir/README.md"
+            git -C "$dir" init -q -b "$1"
+            git -C "$dir" add -A
+            git -C "$dir" -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "KleanSys $GITHUB_REF_NAME"
+            git -C "$dir" push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "$1"
+          }
+          publish ubuntu KleanSys-Ubuntu.deb
+          publish windows KleanSys-Windows-Setup.exe

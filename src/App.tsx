@@ -1,4 +1,4 @@
-import { Activity, AppWindow, Boxes, BrushCleaning, Copy, Gauge as GaugeIcon } from "lucide-react";
+import { Activity, AppWindow, Boxes, BrushCleaning, Copy, Gauge as GaugeIcon, Rocket } from "lucide-react";
 import { type ComponentType, useState } from "react";
 import { TerminalDrawer } from "./components/TerminalDrawer";
 import { Apps } from "./views/Apps";
@@ -7,17 +7,22 @@ import { Dashboard } from "./views/Dashboard";
 import { Developer } from "./views/Developer";
 import { Duplicates } from "./views/Duplicates";
 import { Services } from "./views/Services";
+import { SpeedUp } from "./views/SpeedUp";
+import { isWindows } from "./lib/platform";
 
-const VIEWS: { id: string; label: string; icon: typeof GaugeIcon; view: ComponentType<{ active: boolean; go: (id: string) => void }> }[] = [
+type View = { id: string; label: string; icon: typeof GaugeIcon; view: ComponentType<{ active: boolean; go: (id: string) => void }> };
+const views = (): View[] => [
   { id: "dashboard", label: "Dashboard", icon: GaugeIcon, view: Dashboard },
   { id: "cleaner", label: "System cleaner", icon: BrushCleaning, view: Cleaner },
   { id: "apps", label: "Installed apps", icon: AppWindow, view: Apps },
   { id: "developer", label: "Docker & dev tools", icon: Boxes, view: Developer },
+  ...(isWindows ? [{ id: "speedup", label: "Speed up", icon: Rocket, view: SpeedUp }] : []),
   { id: "services", label: "Processes & services", icon: Activity, view: Services },
   { id: "duplicates", label: "Duplicate files", icon: Copy, view: Duplicates },
 ];
 
 export function App() {
+  const [all] = useState(views);
   const [current, setCurrent] = useState("dashboard");
   // Views mount on first visit and then stay, so scan results survive navigation.
   const [visited, setVisited] = useState<string[]>(["dashboard"]);
@@ -30,7 +35,7 @@ export function App() {
     <div className="flex h-full">
       <nav aria-label="Main" className="flex w-56 shrink-0 flex-col gap-1 border-r border-line bg-panel p-3">
         <div className="px-3 pt-2 pb-4 text-lg font-medium">KleanSys</div>
-        {VIEWS.map(({ id, label, icon: Icon }) => (
+        {all.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
@@ -44,7 +49,7 @@ export function App() {
         ))}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
-        {VIEWS.filter((v) => visited.includes(v.id)).map(({ id, view: View }) => (
+        {all.filter((v) => visited.includes(v.id)).map(({ id, view: View }) => (
           <main key={id} hidden={id !== current} className="min-h-0 flex-1 overflow-y-auto">
             <View active={id === current} go={go} />
           </main>

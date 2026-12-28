@@ -1,18 +1,48 @@
 //! Package-manager, compiler and IDE caches. Only data that the tool rebuilds
 //! or downloads again is listed: no virtualenvs, settings or local history.
 
-use crate::cleaner::{Action, Group, Item, Risk};
+#[cfg(unix)]
+use crate::cleaner::Action;
+use crate::cleaner::{Group, Item, Risk};
 use crate::fsutil::{self, Program, Running};
+#[cfg(unix)]
 use crate::runner;
 use rayon::prelude::*;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use walkdir::WalkDir;
 
 const JS: &str = "JavaScript";
 const PYTHON: &str = "Python";
 const NATIVE: &str = "Rust & Go";
+const DOTNET: &str = ".NET & Java";
 const IDE: &str = "Editors & IDEs";
+
+/// Where Windows keeps what is listed below by its Linux folder. The first
+/// match counts; folders that are not here have the same name on both.
+#[cfg(windows)]
+const PLACES: &[(&str, &str)] = &[
+    (".npm/", "AppData/Local/npm-cache/"),
+    (".cache/yarn", "AppData/Local/Yarn/Cache"),
+    (".yarn/berry/cache", "AppData/Local/Yarn/Berry/cache"),
+    (".cache/pnpm", "AppData/Local/pnpm-cache"),
+    (".cache/pip", "AppData/Local/pip/Cache"),
+    (".cache/uv", "AppData/Local/uv/cache"),
+    (".cache/pypoetry/", "AppData/Local/pypoetry/Cache/"),
+    (".cache/go-build", "AppData/Local/go-build"),
+    (".cache/JetBrains", "AppData/Local/JetBrains"),
+    (".config/", "AppData/Roaming/"),
+];
+
+fn place(home: &Path, folder: &str) -> PathBuf {
+    #[cfg(windows)]
+    if let Some((linux, windows)) = PLACES.iter().find(|(l, _)| folder.starts_with(l)) {
+        return fsutil::under(home, &folder.replacen(linux, windows, 1));
+    }
+    fsutil::under(home, folder)
+}
 
 struct Cache {
     id: &'static str,
@@ -134,11 +164,35 @@ const CACHES: &[Cache] = &[
         risk: Risk::Caution,
         program: Some(GO),
     },
+    Cache {
+        id: "nuget-http",
+        category: DOTNET,
+        label: "NuGet download cache",
+        description: "Copies of NuGet downloads. Installed packages are kept.",
+        dirs: NUGET_HTTP,
+        risk: Risk::Safe,
+        program: None,
+    },
+    Cache {
+        id: "gradle",
+        category: DOTNET,
+        label: "Gradle cache",
+        description:
+            "Downloaded Java packages and build results. The next build needs network access and takes longer.",
+        dirs: &[".gradle/caches"],
+        risk: Risk::Caution,
+        program: None,
+    },
 ];
+const NUGET_HTTP: &[&str] = if cfg!(windows) {
+    &["AppData/Local/NuGet/v3-cache"]
+} else {
+    &[".local/share/NuGet/http-cache"]
+};
 
 /// Caches whose folders refer to each other or are only hash buckets, so
 /// cleaning a part of them is unsafe or meaningless.
-const WHOLE: &[&str] = &["uv", "go-build"];
+const WHOLE: &[&str] = &["uv", "go-build", "gradle"];
 
 struct CodeEditor {
     id: &'static str,
@@ -153,7 +207,7 @@ const EDITORS: &[CodeEditor] = &[
         program: Program {
             label: "VS Code",
             names: &["code"],
-            exe: &["/share/code/", "/code/code"],
+            exe: &["/share/code/", "/code/code", "/microsoft vs code/"],
         },
     },
     CodeEditor {
@@ -161,8 +215,8 @@ const EDITORS: &[CodeEditor] = &[
         config: ".config/Code - Insiders",
         program: Program {
             label: "VS Code Insiders",
-            names: &["code-insiders"],
-            exe: &["/code-insiders"],
+            names: &["code-insiders", "code - insiders"],
+            exe: &["/code-insiders", "/microsoft vs code insiders/"],
         },
     },
     CodeEditor {
@@ -199,6 +253,17 @@ const JETBRAINS: Program = Program {
         "datagrip",
         "rubymine",
         "dataspell",
+        "idea64",
+        "pycharm64",
+        "webstorm64",
+        "goland64",
+        "clion64",
+        "rustrover64",
+        "phpstorm64",
+        "rider64",
+        "datagrip64",
+        "rubymine64",
+        "dataspell64",
     ],
     exe: &["/jbr/bin/java", "jetbrains"],
 };
@@ -209,7 +274,7 @@ pub fn scan(home: &Path, running: &Running) -> Vec<Item> {
     let mut items: Vec<Item> = CACHES
         .par_iter()
         .filter_map(|c| {
-            let dirs: Vec<PathBuf> = c.dirs.iter().map(|d| home.join(d)).collect();
+            let dirs: Vec<PathBuf> = c.dirs.iter().map(|d| place(home, d)).collect();
             let item = Item::contents_of(c.id, c.category, c.label, &dirs)?
                 .describe(c.description)
                 .risk(c.risk);
@@ -220,9 +285,13 @@ pub fn scan(home: &Path, running: &Running) -> Vec<Item> {
             })
         })
         .collect();
+    #[cfg(unix)]
     items.extend(pnpm_store(home));
     items.extend(EDITORS.iter().filter_map(|e| {
-        let dirs: Vec<PathBuf> = EDITOR_CACHE_DIRS.iter().map(|d| home.join(e.config).join(d)).collect();
+        let dirs: Vec<PathBuf> = EDITOR_CACHE_DIRS
+            .iter()
+            .map(|d| place(home, e.config).join(d))
+            .collect();
         Some(
             Item::contents_of(e.id, IDE, &format!("{} caches", e.program.label), &dirs)?
                 .describe("Cached data and logs. Settings, extensions and open workspaces are kept.")
@@ -231,13 +300,14 @@ pub fn scan(home: &Path, running: &Running) -> Vec<Item> {
     }));
     items.extend(jetbrains(home, running));
     // Keep categories together, in the order they are declared.
-    let order = [JS, PYTHON, NATIVE, IDE];
+    let order = [JS, PYTHON, NATIVE, DOTNET, IDE];
     items.sort_by_key(|i| order.iter().position(|c| *c == i.view.category));
     items
 }
 
 /// Projects may link into the pnpm store, so let pnpm decide what is unused.
 /// Files with a single link are the ones no project on this disk refers to.
+#[cfg(unix)]
 fn pnpm_store(home: &Path) -> Option<Item> {
     let store = home.join(".local/share/pnpm/store");
     let pnpm = runner::find_tool("pnpm")?;
@@ -274,7 +344,7 @@ fn pnpm_store(home: &Path) -> Option<Item> {
 }
 
 fn jetbrains(home: &Path, running: &Running) -> Option<Item> {
-    let groups: Vec<Group> = fsutil::children(&home.join(".cache/JetBrains"))
+    let groups: Vec<Group> = fsutil::children(&place(home, ".cache/JetBrains"))
         .into_iter()
         .filter(|ide| ide.file_name().is_some_and(|n| n != "Toolbox"))
         .flat_map(|ide| JETBRAINS_DIRS.iter().map(move |d| ide.join(d)))
@@ -287,7 +357,7 @@ fn jetbrains(home: &Path, running: &Running) -> Option<Item> {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::fs;
@@ -338,5 +408,44 @@ mod tests {
         };
         assert_eq!(parts("npm"), ["~/dev-parts/.npm/_cacache", "~/dev-parts/.npm/_logs"]);
         assert!(parts("uv").is_empty());
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn finds_windows_caches_and_keeps_user_data() {
+        let home = crate::safety::test_home().join("dev");
+        for f in [
+            "AppData/Local/npm-cache/_cacache/i",
+            "AppData/Local/pip/Cache/http/x",
+            "AppData/Local/pypoetry/Cache/cache/x",
+            "AppData/Local/pypoetry/Cache/virtualenvs/proj/python.exe",
+            "AppData/Roaming/Code/CachedData/d",
+            "AppData/Roaming/Code/User/settings.json",
+            "AppData/Local/JetBrains/IdeaIC2026.1/caches/c",
+            "AppData/Local/JetBrains/IdeaIC2026.1/LocalHistory/changes",
+        ] {
+            let p = fsutil::under(&home, f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "x").unwrap();
+        }
+        let items = scan(&home, &Running::snapshot());
+        let all: Vec<String> = items.iter().flat_map(|i| i.view.preview.clone()).collect();
+        let has = |s: &str| all.iter().any(|p| p.contains(s));
+        assert!(
+            has("_cacache") && has(r"pip\Cache") && has(r"pypoetry\Cache\cache") && has("CachedData"),
+            "{all:?}"
+        );
+        assert!(has(r"IdeaIC2026.1\caches"));
+        assert!(!has("virtualenvs") && !has("LocalHistory") && !has("User\\") && !has("settings.json"));
+        for item in items {
+            crate::cleaner::apply(item.action).unwrap();
+        }
+        assert!(fsutil::under(&home, "AppData/Roaming/Code/User/settings.json").exists());
+        assert!(!fsutil::under(&home, "AppData/Local/pip/Cache/http").exists());
     }
 }

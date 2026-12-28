@@ -3,10 +3,17 @@ import { useState } from "react";
 import { api, type CleanItem, type CleanPick, type CleanResult, type Scope } from "../lib/api";
 import { bytes, plural, sum } from "../lib/format";
 import { useSelection, useTask } from "../lib/hooks";
+import { isWindows } from "../lib/platform";
 import { CleanerCharts } from "./CleanerCharts";
 import { Button, Check, Dialog, Notice, Panel, Tag } from "./ui";
 
-const size = (items: CleanItem[]) => `${items.some((i) => i.estimated) ? "≈ " : ""}${bytes(sum(items, (i) => i.size))}`;
+const size = (items: CleanItem[]) => {
+  const total = sum(items, (i) => i.size);
+  if (total === 0 && items.some((i) => i.sizeUnknown)) return "Size unknown";
+  return `${items.some((i) => i.estimated) ? "≈ " : ""}${bytes(total)}${items.some((i) => i.sizeUnknown) ? "+" : ""}`;
+};
+/** Listed only to show that there is nothing to do. */
+const isEmpty = (item: CleanItem) => item.count === 0 && item.blocked !== null;
 
 /** Selection keys: one per part, or one for an item that is all or nothing. */
 const keysOf = (item: CleanItem) => (item.parts.length > 0 ? item.parts.map((_, n) => `${item.id}\n${n}`) : [item.id]);
@@ -73,7 +80,7 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
     <>
       <div className="flex items-center gap-3 rounded-lg bg-panel px-4 py-3">
         <p className="flex-1 text-muted">
-          {items === null ? intro : `${size(all)} found in ${plural(all.length, "item")}. Nothing is removed until you clean.`}
+          {items === null ? intro : `${size(all)} found in ${plural(all.filter((i) => !isEmpty(i)).length, "item")}. Nothing is removed until you clean.`}
         </p>
         {items !== null && all.length > 0 && (
           <Button onClick={() => replace(usable(all).filter((i) => i.risk === "safe").flatMap(keysOf))} disabled={busy !== null}>
@@ -101,7 +108,7 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
           )}
         </Notice>
       )}
-      {items?.length === 0 && busy === null && <Notice kind="good">Nothing to clean here.</Notice>}
+      {items?.every(isEmpty) && busy === null && <Notice kind="good">Nothing to clean here.</Notice>}
 
       {all.length > 0 && <CleanerCharts items={all} categories={categories} selected={sum(chosen, (i) => i.size)} />}
 
@@ -159,7 +166,7 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
               </li>
             ))}
           </ul>
-          {chosen.some((i) => i.needsRoot) && <p className="text-muted">Some items need administrator rights, so you will be asked for your password.</p>}
+          {chosen.some((i) => i.needsRoot) && <p className="text-muted">Some items need administrator rights, so {isWindows ? "Windows asks for your permission" : "you will be asked for your password"}.</p>}
           {chosen.some((i) => i.risk === "danger") && <p className="text-danger">Your selection may include personal data. Check the preview first.</p>}
         </Dialog>
       )}
@@ -194,13 +201,13 @@ function Row({ item, selected, disabled, toggle, onCloseProgram }: {
               <span title="Needs administrator rights" className="text-muted"><Lock size={12} aria-label="Needs administrator rights" /></span>
             )}
           </div>
-          <p className="mt-0.5 text-xs text-muted">{item.description}</p>
-          {item.blocked && <p className="mt-0.5 text-xs text-warn">Skipped: {item.blocked}</p>}
+          {item.description && <p className="mt-0.5 text-xs text-muted">{item.description}</p>}
+          {item.blocked && <p className={`text-xs ${isEmpty(item) ? "text-muted" : "mt-0.5 text-warn"}`}>{item.blocked}</p>}
           {item.closable && (
             <Button small className="mt-1.5" disabled={disabled} onClick={() => onCloseProgram(item)}>Close {item.closable}</Button>
           )}
         </div>
-        <button
+        {!isEmpty(item) && !(item.sizeUnknown && item.preview.length === 0) && <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
@@ -210,7 +217,7 @@ function Row({ item, selected, disabled, toggle, onCloseProgram }: {
             ? on > 0 && on < keys.length ? `${on} of ${keys.length} parts` : plural(keys.length, "part")
             : plural(item.count, "entry", "entries")}
           <ChevronRight size={14} className={`transition-transform ${open ? "rotate-90" : ""}`} />
-        </button>
+        </button>}
         <span className="w-24 text-right tabular-nums">{size([item])}</span>
       </div>
       {open && split && (

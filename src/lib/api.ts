@@ -38,6 +38,8 @@ export type CleanItem = {
   size: number;
   count: number;
   estimated: boolean;
+  /** Only an administrator can measure it. */
+  sizeUnknown: boolean;
   risk: "safe" | "caution" | "danger";
   needsRoot: boolean;
   blocked: string | null;
@@ -55,7 +57,7 @@ export type InstalledApp = {
   name: string;
   summary: string;
   version: string;
-  source: "deb" | "snap" | "flatpak";
+  source: "deb" | "snap" | "flatpak" | "desktop" | "store";
   kind: "app" | "system" | "command";
   size: number;
   data: number;
@@ -105,6 +107,13 @@ export type ServiceRow = {
 
 export type AutostartEntry = { file: string; name: string; comment: string; exec: string; enabled: boolean };
 
+export type Performance = {
+  plans: { id: string; name: string; active: boolean }[];
+  transparency: boolean;
+  animations: boolean;
+};
+export type SystemTool = "optimize-drive" | "repair-files" | "clean-components";
+
 export type FoundFile = { path: string; size: number; modified: number };
 export type DuplicateReport = {
   groups: { hash: string; size: number; files: FoundFile[] }[];
@@ -145,6 +154,13 @@ export const api = {
   controlService: (unit: string, verb: ServiceVerb) => invoke<void>("control_service", { unit, verb }),
   autostart: () => invoke<AutostartEntry[]>("list_autostart"),
   setAutostart: (file: string, enabled: boolean) => invoke<void>("set_autostart", { file, enabled }),
+
+  performance: () => invoke<Performance>("performance"),
+  setPowerPlan: (id: string) => invoke<void>("set_power_plan", { id }),
+  setEffect: (effect: "transparency" | "animations", enabled: boolean) => invoke<void>("set_effect", { effect, enabled }),
+  flushDns: () => invoke<void>("flush_dns"),
+  runTool: (tool: SystemTool) => invoke<void>("run_tool", { tool }),
+  openSettings: (page: "storage" | "update" | "startup") => invoke<void>("open_settings", { page }),
 
   defaultScanDirs: () => invoke<string[]>("default_scan_dirs"),
   findDuplicates: (dirs: string[], includeManaged: boolean) => invoke<DuplicateReport>("find_duplicates", { dirs, includeManaged }),

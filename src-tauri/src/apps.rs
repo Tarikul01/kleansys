@@ -4,8 +4,9 @@
 //! that lists what would go, and answers with the numbers of the ticked parts.
 
 use crate::cleaner::{self, Action, PartView, Target};
+use crate::processes::private_memory;
 use crate::runner::{self, Stream};
-use crate::services::{desktop_keys, private_memory};
+use crate::services::desktop_keys;
 use crate::{fsutil, privileged, safety};
 use kleansys_helper::packages::{self, Installed};
 use kleansys_helper::{query, PrivAction, DPKG_QUERY};
@@ -879,6 +880,7 @@ async fn remove_package(app: &AppHandle, plan: &Plan) -> Result<(), String> {
         .await
         .pop()
         .unwrap_or(Err("no result".into()))
+        .map(|_| ())
 }
 
 #[cfg(test)]

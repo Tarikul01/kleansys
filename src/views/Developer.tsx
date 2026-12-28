@@ -7,6 +7,7 @@ import { Button, Check, Dialog, Empty, Notice, Page, Panel, Tabs } from "../comp
 import { api, type DockerImage, type DockerOverview } from "../lib/api";
 import { bytes, plural, sum } from "../lib/format";
 import { useSelection, useTask } from "../lib/hooks";
+import { isWindows } from "../lib/platform";
 
 export function Developer({ active }: { active: boolean }) {
   const [tab, setTab] = useState<"docker" | "caches">("docker");
@@ -243,7 +244,7 @@ function Docker({ active }: { active: boolean }) {
       </div>
 
       <Notice kind="info">
-        Cleaning here changes only Docker. Your personal files, your other apps and Ubuntu are not touched, and running containers are never removed.
+        Cleaning here changes only Docker. Your personal files, your other apps and {isWindows ? "Windows" : "Linux"} are not touched, and running containers are never removed.
       </Notice>
 
       <Panel

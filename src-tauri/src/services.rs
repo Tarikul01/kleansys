@@ -1,4 +1,4 @@
-//! Processes, systemd services and autostart entries.
+//! systemd services and autostart entries.
 
 use crate::{fsutil, privileged, safety};
 use kleansys_helper::{is_critical_unit, query, validate_unit, PrivAction, ServiceVerb, SYSTEMCTL};
@@ -6,122 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind, Users};
-use tauri::{AppHandle, State};
-
-// ----------------------------------------------------------------- processes
-
-#[derive(Default)]
-pub struct ProcessState(Mutex<Option<(System, Users)>>);
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessRow {
-    pid: u32,
-    name: String,
-    command: String,
-    user: String,
-    /// Percent of one core, as in top.
-    cpu: f32,
-    /// Memory of its own, without libraries shared with other programs.
-    memory: u64,
-    /// Identifies this process even if its PID is reused.
-    started: u64,
-    own: bool,
-}
-
-#[tauri::command]
-pub async fn list_processes(state: State<'_, ProcessState>) -> Result<Vec<ProcessRow>, String> {
-    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    let (sys, users) = guard.get_or_insert_with(|| (System::new(), Users::new_with_refreshed_list()));
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_cpu()
-            .with_memory()
-            .without_tasks()
-            .with_user(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet),
-    );
-    let me = nix::unistd::getuid().as_raw();
-    Ok(sys
-        .processes()
-        .values()
-        .map(|p| ProcessRow {
-            pid: p.pid().as_u32(),
-            name: p.name().to_string_lossy().into_owned(),
-            command: p
-                .cmd()
-                .iter()
-                .take(12)
-                .map(|s| s.to_string_lossy())
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(300)
-                .collect(),
-            user: p
-                .user_id()
-                .and_then(|u| users.get_user_by_id(u))
-                .map(|u| u.name().to_string())
-                .unwrap_or_default(),
-            cpu: p.cpu_usage(),
-            memory: private_memory(p.pid().as_u32()).unwrap_or_else(|| p.memory()),
-            started: p.start_time(),
-            own: p.user_id().is_some_and(|u| **u == me),
-        })
-        .collect())
-}
-
-/// Resident minus shared pages, as in GNOME System Monitor. The resident size
-/// alone counts every shared library again for each process.
-pub fn private_memory(pid: u32) -> Option<u64> {
-    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
-    let mut pages = statm.split(' ').skip(1).map(|n| n.trim().parse::<u64>());
-    let (resident, shared) = (pages.next()?.ok()?, pages.next()?.ok()?);
-    let page = nix::unistd::sysconf(nix::unistd::SysconfVar::PAGE_SIZE).ok()??;
-    Some(resident.saturating_sub(shared) * page as u64)
-}
-
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-pub enum KillSignal {
-    Term,
-    Kill,
-}
-
-#[tauri::command]
-pub async fn signal_process(pid: u32, started: u64, signal: KillSignal) -> Result<(), String> {
-    if pid <= 1 || pid == std::process::id() {
-        return Err("This process is protected.".into());
-    }
-    let mut sys = System::new();
-    let pid = Pid::from_u32(pid);
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        true,
-        ProcessRefreshKind::nothing()
-            .with_user(UpdateKind::Always)
-            .without_tasks(),
-    );
-    let process = sys
-        .process(pid)
-        .filter(|p| p.start_time() == started)
-        .ok_or("The process has already exited.")?;
-    if !process.user_id().is_some_and(|u| **u == nix::unistd::getuid().as_raw()) {
-        return Err("This process belongs to another user. Use Services to stop system services.".into());
-    }
-    let signal = match signal {
-        KillSignal::Term => Signal::Term,
-        KillSignal::Kill => Signal::Kill,
-    };
-    match process.kill_with(signal) {
-        Some(true) => Ok(()),
-        _ => Err("The signal could not be delivered.".into()),
-    }
-}
+use tauri::AppHandle;
 
 // ------------------------------------------------------------------ services
 
@@ -217,6 +102,7 @@ pub async fn control_service(app: AppHandle, unit: String, verb: ServiceVerb) ->
         .await
         .pop()
         .unwrap_or(Err("no result".into()))
+        .map(|_| ())
 }
 
 // ----------------------------------------------------------------- autostart

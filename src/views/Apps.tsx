@@ -5,17 +5,18 @@ import { Button, Check, Dialog, Empty, Notice, Page, Panel, SearchBox, Stat, Tab
 import { api, type AppUsage, type InstalledApp, type UninstallPlan } from "../lib/api";
 import { bytes, memory, plural, sum } from "../lib/format";
 import { usePolling, useSelection, useTask } from "../lib/hooks";
+import { isWindows } from "../lib/platform";
 
 type SortKey = "name" | "size" | "data" | "memory" | "cpu";
 const NOTHING: AppUsage = { memory: 0, cpu: 0, processes: 0 };
-const SOURCES = { deb: "APT", snap: "Snap", flatpak: "Flatpak" };
+const SOURCES = { deb: "APT", snap: "Snap", flatpak: "Flatpak", desktop: "Desktop", store: "Store" };
 const TOP = 6;
 
 type Kind = InstalledApp["kind"];
-const KINDS: { id: Kind; label: string; one: string }[] = [
+const kinds = (): { id: Kind; label: string; one: string; many?: string }[] => [
   { id: "app", label: "Installed apps", one: "installed app" },
   { id: "system", label: "System apps", one: "system app" },
-  { id: "command", label: "Command-line packages", one: "package" },
+  isWindows ? { id: "command", label: "Runtimes & drivers", one: "runtime or driver", many: "runtimes and drivers" } : { id: "command", label: "Command-line packages", one: "package" },
 ];
 
 export function Apps({ active }: { active: boolean }) {
@@ -44,6 +45,7 @@ export function Apps({ active }: { active: boolean }) {
   const use = (a: InstalledApp) => usage[a.id] ?? NOTHING;
   const value = (a: InstalledApp, key: Exclude<SortKey, "name">) => (key === "size" || key === "data" ? a[key] : use(a)[key]);
   const ofKind = useMemo(() => (apps ?? []).filter((a) => a.kind === kind), [apps, kind]);
+  const current = kinds().find((k) => k.id === kind);
   const q = query.trim().toLowerCase();
   const shown = ofKind
     .filter((a) => !q || `${a.name} ${a.id} ${a.summary}`.toLowerCase().includes(q))
@@ -93,7 +95,7 @@ export function Apps({ active }: { active: boolean }) {
           {done.errors.length > 0 && (
             <ul className="mt-1.5 list-disc pl-4 text-muted">{done.errors.map((e) => <li key={e}>{e}</li>)}</ul>
           )}
-          <p className="mt-1 text-muted">Libraries it no longer needs appear in System cleaner as orphaned dependencies.</p>
+          {!isWindows && <p className="mt-1 text-muted">Libraries it no longer needs appear in System cleaner as orphaned dependencies.</p>}
         </Notice>
       )}
 
@@ -110,7 +112,7 @@ export function Apps({ active }: { active: boolean }) {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs tabs={KINDS.map((k) => ({ id: k.id, label: `${k.label}${apps ? ` (${apps.filter((a) => a.kind === k.id).length})` : ""}` }))} value={kind} onChange={setKind} />
+        <Tabs tabs={kinds().map((k) => ({ id: k.id, label: `${k.label}${apps ? ` (${apps.filter((a) => a.kind === k.id).length})` : ""}` }))} value={kind} onChange={setKind} />
         <div className="flex items-center gap-2">
           <SearchBox value={query} onChange={setQuery} placeholder="Search apps" />
           <Button onClick={() => run("load", load)} busy={busy === "load"} disabled={busy !== null}>
@@ -119,10 +121,11 @@ export function Apps({ active }: { active: boolean }) {
         </div>
       </div>
 
-      {kind === "system" && <Notice kind="info">Your desktop needs these apps, so they cannot be uninstalled.</Notice>}
+      {kind === "system" && <Notice kind="info">{isWindows ? "Windows" : "Your desktop"} needs these apps, so they cannot be uninstalled.</Notice>}
+      {isWindows && kind === "command" && <Notice kind="info">Other programs or your hardware need these, so they cannot be uninstalled here.</Notice>}
 
       <Panel
-        title={apps ? plural(shown.length, KINDS.find((k) => k.id === kind)?.one ?? "app") : busy ? "Reading installed apps…" : "Apps unavailable"}
+        title={apps ? plural(shown.length, current?.one ?? "app", current?.many) : busy ? "Reading installed apps…" : "Apps unavailable"}
         detail={apps && `${bytes(sum(shown, (a) => a.size))} installed, ${bytes(sum(shown, (a) => a.data))} of settings, caches and data in your home folder`}
       >
         <table className="w-full table-fixed text-left">
@@ -144,7 +147,7 @@ export function Apps({ active }: { active: boolean }) {
                   <td className="py-1.5 pr-2 pl-4">
                     <div className="flex items-center gap-2">
                       <span className="truncate" title={`${a.name} ${a.version}`}>{a.name}</span>
-                      {a.source !== "deb" && <Tag tone="muted">{SOURCES[a.source]}</Tag>}
+                      {a.source !== "deb" && a.source !== "desktop" && <Tag tone="muted">{SOURCES[a.source]}</Tag>}
                       {u.processes > 0 && <Tag tone="good">Running</Tag>}
                     </div>
                     <div className="truncate text-xs text-muted" title={a.summary}>{a.summary}</div>
@@ -195,8 +198,8 @@ const breakdown = (apps: InstalledApp[]) => {
   return [
     { name: "Installed apps", size: size("app"), color: "var(--color-series-1)" },
     { name: "Your files in apps", size: sum(apps, (a) => a.data), color: "var(--color-series-2)", note: "Settings, caches and data" },
-    { name: "System apps", size: size("system"), color: "var(--color-series-3)", note: "Needed by your desktop" },
-    { name: "Command-line packages", size: size("command"), color: "var(--color-series-4)" },
+    { name: "System apps", size: size("system"), color: "var(--color-series-3)", note: isWindows ? "Needed by Windows" : "Needed by your desktop" },
+    { name: isWindows ? "Runtimes & drivers" : "Command-line packages", size: size("command"), color: "var(--color-series-4)" },
   ];
 };
 
@@ -248,6 +251,9 @@ function UninstallDialog({ app, plan, selected, toggle, onConfirm, onClose }: {
   return (
     <Dialog title={`Uninstall ${app.name}?`} danger confirmLabel={`Uninstall (${bytes(total)})`} confirmDisabled={plan.running > 0} onConfirm={onConfirm} onClose={onClose}>
       {plan.running > 0 && <Notice kind="warn">{app.name} is running. Close it, then click Uninstall again.</Notice>}
+      {app.source === "desktop" && (
+        <p>Its own uninstaller opens. Follow its steps to the end, then KleanSys deletes the files ticked below. If you cancel it, nothing is deleted.</p>
+      )}
       {others.length > 0 && (
         <div>
           <p>These packages need it, so they are removed too:</p>

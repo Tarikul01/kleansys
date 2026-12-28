@@ -6,7 +6,7 @@ Bug reports, ideas and pull requests are welcome.
 
 [Open an issue](https://github.com/Tarikul01/kleansys/issues/new) with:
 
-- your distribution and version, and whether you use the `.deb` or the AppImage;
+- your system and its version, and on Linux whether you use the `.deb` or the AppImage;
 - what you did, what you expected and what happened;
 - the output in the terminal drawer, if a cleanup failed.
 
@@ -42,13 +42,25 @@ Without Rust installed, run the last four in Docker from the project folder:
 scripts/docker-build.sh bash -c 'cd src-tauri && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
 ```
 
+Most changes affect both systems, so check Windows too. This runs in Docker on Linux, with Wine:
+
+```sh
+npm run build
+scripts/windows-build.sh bash -c 'cd src-tauri && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace -- --include-ignored'
+```
+
+The ignored tests delete real files, such as those in the Recycle Bin. Never add `--include-ignored` on your own
+Windows computer.
+
+Wine is not Windows: test anything that touches PowerShell, services or administrator rights on a real one.
+
 ## Rules for cleaning code
 
 KleanSys deletes files, so these are not negotiable:
 
 - Offer only data that a program can recreate. Mark anything that may hold user data `Risk::Danger`.
 - Never send file paths from the interface to the backend.
-- Root work must be a typed `PrivAction` that `plan` validates. Add a test that a bad request is refused.
+- Administrator work must be a typed `PrivAction` that the privileged side validates. Add a test that a bad request is refused.
 - Test on sample files, not on your own home folder.
 
 [Architecture](docs/ARCHITECTURE.md) explains the design and how to add a cleaner item.
@@ -72,5 +84,6 @@ if the interface changes. By contributing, you agree that your work is released 
    git push origin v0.2.0
    ```
 
-The [release workflow](.github/workflows/release.yml) then runs the checks, builds the `.deb` and AppImage,
-and publishes them with checksums. It stops if the tag does not match the app version.
+The [release workflow](.github/workflows/release.yml) then runs the checks on Linux and Windows, builds the `.deb`,
+AppImage and Windows installer, publishes them with checksums, and replaces the `ubuntu` and
+`windows` branches with the new apps. Do not commit to those two branches; all source code is in `main`. It stops if the tag does not match the app version.

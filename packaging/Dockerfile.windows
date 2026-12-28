@@ -1,0 +1,16 @@
+# Builds the Windows installer on Linux, and runs the Windows tests with Wine.
+FROM node:24-trixie-slim
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl git gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nsis wine wine64 \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt -t x86_64-pc-windows-gnu \
+ && chmod -R a+rwX /opt/cargo /opt/rustup
+
+ENV CARGO_BUILD_TARGET=x86_64-pc-windows-gnu \
+    CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine \
+    WINEDEBUG=-all \
+    WINEPATH=Z:\\\\work\\\\src-tauri\\\\target\\\\x86_64-pc-windows-gnu\\\\debug
+WORKDIR /work

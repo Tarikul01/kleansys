@@ -2,7 +2,9 @@
 
 use kleansys_helper::query;
 use serde::Serialize;
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Mutex;
@@ -12,7 +14,11 @@ use tauri::State;
 
 const SENSOR_POLL: Duration = Duration::from_secs(5);
 const GPU_POLL: Duration = Duration::from_secs(10);
-const NVIDIA_SMI: &str = "/usr/bin/nvidia-smi";
+const NVIDIA_SMI: &str = if cfg!(windows) {
+    r"C:\Windows\System32\nvidia-smi.exe"
+} else {
+    "/usr/bin/nvidia-smi"
+};
 
 #[derive(Default)]
 pub struct MonitorState(Mutex<Option<Monitor>>);
@@ -21,6 +27,8 @@ struct Monitor {
     sys: System,
     networks: Networks,
     components: Components,
+    #[cfg(windows)]
+    drives: sysinfo::Disks,
     sensors_read: Instant,
     last: Option<Sample>,
     nvidia: Option<(Instant, Option<f32>)>,
@@ -61,7 +69,7 @@ pub struct Capacity {
 
 #[derive(Serialize)]
 pub struct DiskCapacity {
-    label: &'static str,
+    label: String,
     used: u64,
     total: u64,
 }
@@ -86,7 +94,7 @@ pub async fn system_info() -> Result<SystemInfo, String> {
             .with_memory(MemoryRefreshKind::nothing().with_ram()),
     );
     Ok(SystemInfo {
-        distro: System::long_os_version().unwrap_or_else(|| "Linux".into()),
+        distro: System::long_os_version().unwrap_or_else(|| std::env::consts::OS.into()),
         kernel: System::kernel_version().unwrap_or_default(),
         hostname: System::host_name().unwrap_or_default(),
         cpu_model: sys
@@ -116,6 +124,8 @@ impl Monitor {
             sys,
             networks: Networks::new_with_refreshed_list(),
             components: Components::new_with_refreshed_list(),
+            #[cfg(windows)]
+            drives: sysinfo::Disks::new_with_refreshed_list(),
             sensors_read: Instant::now(),
             last: None,
             nvidia: None,
@@ -133,6 +143,9 @@ impl Monitor {
         }
 
         let (rx, tx) = self.network_totals();
+        #[cfg(windows)]
+        let (read, write) = self.drive_totals();
+        #[cfg(unix)]
         let (read, write) = fs::read_to_string("/proc/diskstats")
             .map(|s| disk_totals(&s, is_physical_disk))
             .unwrap_or_default();
@@ -166,6 +179,9 @@ impl Monitor {
                 used: self.sys.used_swap(),
                 total: self.sys.total_swap(),
             },
+            #[cfg(windows)]
+            disks: self.drives(),
+            #[cfg(unix)]
             disks: disks(),
             net_down,
             net_up,
@@ -188,7 +204,49 @@ impl Monitor {
         }
     }
 
+    /// Fixed drives, as Windows numbers them.
+    #[cfg(windows)]
+    fn drives(&self) -> Vec<DiskCapacity> {
+        let fixed = self.drives.iter().filter(|d| !d.is_removable() && d.total_space() > 0);
+        fixed
+            .map(|d| DiskCapacity {
+                label: d.mount_point().to_string_lossy().trim_end_matches('\\').to_string(),
+                used: d.total_space().saturating_sub(d.available_space()),
+                total: d.total_space(),
+            })
+            .collect()
+    }
+
+    #[cfg(windows)]
+    fn drive_totals(&mut self) -> (u64, u64) {
+        self.drives.refresh(true);
+        self.drives
+            .iter()
+            .map(|d| d.usage())
+            .fold((0, 0), |(r, w), u| (r + u.total_read_bytes, w + u.total_written_bytes))
+    }
+
+    /// Windows lists its filter drivers as "Ethernet-QoS Packet Scheduler-0000"
+    /// beside "Ethernet", with the same traffic.
+    #[cfg(windows)]
+    fn network_totals(&self) -> (u64, u64) {
+        let names: Vec<&String> = self.networks.keys().collect();
+        let copy = |n: &str| {
+            names
+                .iter()
+                .any(|m| n.strip_prefix(m.as_str()).is_some_and(|r| r.starts_with('-')))
+        };
+        let own = |n: &str| !copy(n) && !["Loopback", "vEthernet"].iter().any(|p| n.starts_with(p));
+        self.networks
+            .iter()
+            .filter(|(n, _)| own(n))
+            .fold((0, 0), |(r, t), (_, d)| {
+                (r + d.total_received(), t + d.total_transmitted())
+            })
+    }
+
     /// Physical interfaces only, so VPN and container traffic is not counted twice.
+    #[cfg(unix)]
     fn network_totals(&self) -> (u64, u64) {
         let sum = |physical: bool| {
             self.networks
@@ -243,6 +301,7 @@ impl Monitor {
     }
 }
 
+#[cfg(unix)]
 fn is_physical_disk(name: &str) -> bool {
     !["loop", "ram", "dm-", "md", "zram", "sr", "fd"]
         .iter()
@@ -251,6 +310,7 @@ fn is_physical_disk(name: &str) -> bool {
 }
 
 /// Total bytes (read, written) over whole disks; /proc/diskstats uses 512-byte sectors.
+#[cfg(unix)]
 fn disk_totals(stats: &str, include: impl Fn(&str) -> bool) -> (u64, u64) {
     stats.lines().fold((0, 0), |(r, w), line| {
         let f: Vec<&str> = line.split_whitespace().collect();
@@ -262,6 +322,7 @@ fn disk_totals(stats: &str, include: impl Fn(&str) -> bool) -> (u64, u64) {
     })
 }
 
+#[cfg(unix)]
 fn disks() -> Vec<DiskCapacity> {
     let capacity = |label, path: &Path| {
         let s = nix::sys::statvfs::statvfs(path).ok()?;
@@ -269,7 +330,7 @@ fn disks() -> Vec<DiskCapacity> {
         let used = (s.blocks() as u64).saturating_sub(s.blocks_free() as u64) * unit;
         // Like df: space reserved for root is neither used nor available.
         Some(DiskCapacity {
-            label,
+            label: String::from(label),
             used,
             total: used + s.blocks_available() as u64 * unit,
         })
@@ -284,7 +345,7 @@ fn disks() -> Vec<DiskCapacity> {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

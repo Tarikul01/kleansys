@@ -4,6 +4,7 @@ import { Button, Dialog, Empty, Notice, Page, Panel, SearchBox, Switch, Tabs, Ta
 import { api, type AutostartEntry, type ProcessRow, type ServiceRow, type ServiceVerb } from "../lib/api";
 import { memory, message, plural } from "../lib/format";
 import { usePolling, useTask } from "../lib/hooks";
+import { isWindows } from "../lib/platform";
 
 type Tab = "processes" | "services" | "startup";
 
@@ -84,7 +85,7 @@ function Processes({ active }: { active: boolean }) {
       {error && <Notice kind="bad" onClose={() => setError(null)}>{error}</Notice>}
       <Panel
         title={rows ? plural(shown.length, "process", "processes") : error ? "Processes unavailable" : "Reading processes…"}
-        detail="100% CPU is one full thread. Memory leaves out libraries shared with other programs."
+        detail={isWindows ? "100% CPU is one full thread." : "100% CPU is one full thread. Memory leaves out libraries shared with other programs."}
         actions={<SearchBox value={query} onChange={setQuery} placeholder="Search name, command, user or PID" />}
       >
         <table className="w-full table-fixed text-left">
@@ -109,8 +110,8 @@ function Processes({ active }: { active: boolean }) {
                 <td className="pr-4 text-right">
                   {p.own && (
                     <span className="inline-flex gap-1.5">
-                      <Button small aria-label={`End ${p.name}`} title="Ask the process to exit (SIGTERM)" onClick={() => setTarget({ process: p, signal: "term" })}>End</Button>
-                      <Button small aria-label={`Kill ${p.name}`} title="Stop it immediately (SIGKILL)" className="text-danger!" onClick={() => setTarget({ process: p, signal: "kill" })}>Kill</Button>
+                      <Button small aria-label={`End ${p.name}`} title="Ask the process to exit" onClick={() => setTarget({ process: p, signal: "term" })}>End</Button>
+                      <Button small aria-label={`Kill ${p.name}`} title="Stop it immediately" className="text-danger!" onClick={() => setTarget({ process: p, signal: "kill" })}>Kill</Button>
                     </span>
                   )}
                 </td>
@@ -261,7 +262,7 @@ function SystemServices() {
         >
           {confirm.row.description && <p>{confirm.row.description}</p>}
           <p className="text-muted">
-            {confirm.verb === "stop" ? "Programs that depend on it may stop working until it is started again." : "It keeps running now, but will not start at the next boot."}
+            {confirm.verb === "stop" ? "Programs that depend on it may stop working until it is started again." : isWindows ? "It keeps running now, but starts only when a program needs it." : "It keeps running now, but will not start at the next boot."}
           </p>
         </Dialog>
       )}
@@ -280,7 +281,7 @@ function Startup() {
   return (
     <>
       {error && <Notice kind="bad" onClose={() => setError(null)}>{error}</Notice>}
-      <Panel title="Startup apps" detail="Apps in ~/.config/autostart, launched when you log in.">
+      <Panel title="Startup apps" detail={isWindows ? "Each app here makes signing in slower. Switch off what you do not need right away; you can still open it yourself." : "Apps in ~/.config/autostart, launched when you log in."}>
         {entries?.length === 0 && <Empty>No apps are set to start when you log in.</Empty>}
         <ul className="pb-2">
           {entries?.map((e) => (

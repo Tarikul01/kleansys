@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -29,6 +30,12 @@ const MANAGED: &[&str] = &[
     "site-packages",
     "vendor",
     "snap",
+    // Windows: data of programs, and its own folders on other drives.
+    "AppData",
+    "$RECYCLE.BIN",
+    "$Recycle.Bin",
+    "System Volume Information",
+    "WindowsApps",
 ];
 
 #[derive(Default)]
@@ -46,6 +53,20 @@ struct Stamp {
 }
 
 impl Stamp {
+    /// Windows tells hardlinks apart only for open files; see [`one_name_each`].
+    #[cfg(windows)]
+    fn of(m: &std::fs::Metadata) -> Self {
+        use std::os::windows::fs::MetadataExt;
+        // 100 ns steps since 1601.
+        let ticks = m.last_write_time() as i64 - 116_444_736_000_000_000;
+        Self {
+            size: m.len(),
+            mtime: (ticks.div_euclid(10_000_000), ticks.rem_euclid(10_000_000)),
+            ino: (0, 0),
+        }
+    }
+
+    #[cfg(unix)]
     fn of(m: &std::fs::Metadata) -> Self {
         Self {
             size: m.len(),
@@ -152,6 +173,35 @@ fn distinct_roots(mut roots: Vec<PathBuf>) -> Vec<PathBuf> {
     roots
 }
 
+#[cfg(unix)]
+fn is_ordinary(_meta: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// Leaves out files of the system, such as desktop.ini, and files that would be
+/// downloaded from the cloud just to compare them.
+#[cfg(windows)]
+fn is_ordinary(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+    meta.file_attributes() & HIDDEN_OR_SYSTEM == 0 && !crate::fsutil::is_online_only(meta)
+}
+
+/// Keep one name of each file: hardlinks share their storage.
+#[cfg(windows)]
+fn one_name_each(files: &[(PathBuf, Stamp)], group: Vec<usize>) -> Vec<usize> {
+    let mut seen = HashSet::new();
+    let identity = |i: usize| {
+        let handle = winapi_util::Handle::from_path(&files[i].0).ok()?;
+        let info = winapi_util::file::information(&handle).ok()?;
+        Some((info.volume_serial_number(), info.file_index()))
+    };
+    group
+        .into_iter()
+        .filter(|&i| identity(i).is_none_or(|id| seen.insert(id)))
+        .collect()
+}
+
 type Report<'a> = dyn Fn(&'static str, u64, u64) + Sync + 'a;
 
 fn scan(
@@ -163,6 +213,7 @@ fn scan(
     let stop = || cancel.load(Ordering::Relaxed);
     let unreadable = AtomicU64::new(0);
     let mut files: Vec<(PathBuf, Stamp)> = Vec::new();
+    #[cfg(unix)]
     let mut inodes = HashSet::new();
 
     for root in roots {
@@ -190,7 +241,11 @@ fn scan(
             };
             // Hardlinks share their storage, so a second name is not a duplicate.
             if let Ok(entry) = entry {
-                if meta.is_file() && meta.len() > 0 && inodes.insert((meta.dev(), meta.ino())) {
+                #[cfg(unix)]
+                let first = inodes.insert((meta.dev(), meta.ino()));
+                #[cfg(windows)]
+                let first = true;
+                if first && meta.is_file() && meta.len() > 0 && is_ordinary(&meta) {
                     files.push((entry.into_path(), Stamp::of(&meta)));
                     if files.len() % 2000 == 0 {
                         report("Listing files", files.len() as u64, 0);
@@ -199,6 +254,7 @@ fn scan(
             }
         }
     }
+    #[cfg(unix)]
     drop(inodes);
     let scanned = files.len() as u64;
 
@@ -255,7 +311,10 @@ fn scan(
     for (i, (_, s)) in files.iter().enumerate() {
         by_size.entry(s.size).or_default().push(i);
     }
-    let same_size: Vec<Vec<usize>> = by_size.into_values().filter(|g| g.len() > 1).collect();
+    let same_size = by_size.into_values().filter(|g| g.len() > 1);
+    #[cfg(windows)]
+    let same_size = same_size.map(|g| one_name_each(&files, g)).filter(|g| g.len() > 1);
+    let same_size: Vec<Vec<usize>> = same_size.collect();
     let partial = hash_pass("Comparing file headers", same_size, PARTIAL);
     // A file no larger than the partial read has already been hashed in full.
     let (mut confirmed, rest): (Vec<_>, Vec<_>) = partial.into_iter().partition(|(_, g)| files[g[0]].1.size <= PARTIAL);

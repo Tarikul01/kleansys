@@ -1,111 +1,116 @@
+<div align="center">
+
+<img src="src-tauri/icons/icon.svg" width="112" alt="KleanSys logo">
+
 # KleanSys
 
-A system monitor and cleaner for Ubuntu and Debian. It shows what is using your disk, lets you choose
-exactly what to remove, and deletes nothing until you confirm.
+**See what fills your Linux disk. Choose exactly what goes.**
 
-Built with Rust, Tauri v2 and React.
+A system monitor and cleaner for Ubuntu and Debian that deletes nothing until you confirm.
 
-![System cleaner with individual parts of the Brave cache selected](docs/images/cleaner.png)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
+![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-2fb8a0)
+![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
+![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
+![Built with Rust](https://img.shields.io/badge/Rust-333?logo=rust&logoColor=white)
+![Built with Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+
+[Installation](#installation) · [Usage](#usage) · [Safety](#safety) · [FAQ](#faq) · [Contributing](#contributing)
+
+<img src="docs/images/cleaner.png" width="850" alt="System cleaner with only the compiled scripts and crash logs of Brave selected">
+
+</div>
+
+## About
+
+Caches, old packages, logs and forgotten Docker images quietly fill a Linux disk. Clearing them by hand
+means remembering a dozen commands, and one wrong path can cost you real data.
+
+KleanSys puts that work in one window. It scans your system, shows what each item is and how much space
+it takes, and lets you pick, down to a single log file or one part of a browser cache. The app runs as
+your normal user and asks for your password only when an action needs it.
 
 ## Features
 
-| View | What you can do |
-| --- | --- |
-| **Dashboard** | Watch CPU (total and per thread), memory, swap, disks, network and disk throughput, and temperatures |
-| **System cleaner** | Remove package leftovers, old kernels and snaps, logs, crash reports, temporary files, Trash and browser caches |
-| **Docker & dev tools** | Remove Docker containers, images, volumes, networks and build cache; clean npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code and JetBrains caches |
-| **Processes & services** | End processes, control systemd services and choose which apps start at login |
-| **Duplicate files** | Find exact duplicates and files over 500 MB, and move them to Trash |
-
-A terminal drawer at the bottom shows the output of every cleanup command as it runs.
-
-## Install
-
-KleanSys needs a 64-bit PC (amd64) with Ubuntu 22.04 or later, or Debian 12 or later.
-
-There are no published downloads yet, so [build the package](#build-from-source) first. Then run this
-from the project folder:
-
-```sh
-sudo apt install ./src-tauri/target/release/bundle/deb/kleansys_0.1.0_amd64.deb
-```
-
-Open **KleanSys** from the applications menu, or run `kleansys`. Do not start it with `sudo`: it asks
-for your password when an action needs it.
-
-To uninstall, run `sudo apt remove kleansys`.
+- 📊 **Live dashboard:** CPU per thread, memory, swap, disks, network, disk activity and temperatures.
+- 🧹 **System cleaner:** package leftovers, old kernels and snaps, logs, crash reports, Trash and browser caches.
+- 🐳 **Docker cleanup:** stopped containers, unused images, volumes, networks and build cache.
+- 🛠️ **Developer caches:** npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code and JetBrains.
+- ⚙️ **Processes and services:** end processes, control systemd services and choose what starts at login.
+- 🔍 **Duplicate finder:** exact copies and files over 500 MB, moved to Trash.
+- 💻 **Nothing hidden:** a terminal drawer shows the output of cleanup commands as they run.
 
 <details>
-<summary>Use the AppImage instead</summary>
+<summary><b>More screenshots</b></summary>
 
-```sh
-./src-tauri/target/release/bundle/appimage/kleansys_0.1.0_amd64.AppImage
-```
+**Dashboard**
 
-If it reports that FUSE is missing, add `--appimage-extract-and-run`. The AppImage cannot install the
-Polkit policy, so it may ask for your password once per action instead of once per cleanup.
+<img src="docs/images/dashboard.png" width="850" alt="Dashboard with CPU, memory, swap and disk gauges">
+
+**Developer caches**
+
+<img src="docs/images/developer.png" width="850" alt="Developer caches view listing npm and VS Code">
+
+**Duplicate files**
+
+<img src="docs/images/duplicates.png" width="850" alt="Duplicate files view with three identical files">
 
 </details>
 
-## Clean your system
+## Installation
 
-1. Open **System cleaner** and click **Scan**. Scanning changes nothing.
-2. Tick what you want to remove:
-   - the box next to a **section** selects everything in it;
-   - the box next to an **item** selects the whole item;
-   - **parts** on the right opens an item, so you can tick only some of it.
-3. Click **Clean selected**, check the list and confirm.
+### Requirements
 
-**Select recommended** ticks only data that is rebuilt or downloaded again automatically, plus old snap
-revisions, rotated logs and crash reports. Items marked **Review first** or **May hold personal data**
-are never ticked for you.
+- Ubuntu 22.04 or later, or Debian 12 or later, on a 64-bit PC (amd64)
+- [Git](https://git-scm.com/) and [Docker](https://docs.docker.com/engine/install/) to build the package
 
-### What you can choose separately
+There are no prebuilt downloads yet. The build runs inside Docker, so you do not need Rust or Node.js.
 
-| Item | Parts |
-| --- | --- |
-| Browser caches | Web page cache, compiled scripts and other cache folders, graphics cache, crash logs |
-| VS Code, JetBrains, npm, Poetry, Cargo | Each cache or log folder |
-| Trash, temporary files, broken links | Each entry |
-| Rotated logs, crash reports | Each file |
-| Residual package configs | Each package |
-| Old kernels, old snap revisions | Listed as separate items |
+### Install the `.deb` package (recommended)
 
-Some items can only be cleaned whole, because one system command removes them or their files depend on
-each other: the APT cache, orphaned packages, the systemd journal, unused Flatpak runtimes, the pnpm
-store, and the uv and Go build caches. Lists longer than 200 entries end in one combined part.
+**1. Get the code**
 
-A browser or editor must be closed before its cache can be cleaned. Close it, then scan again.
+```sh
+git clone https://github.com/Tarikul01/kleansys.git
+cd kleansys
+```
 
-## Safety
-
-- **The app runs as you.** Work that needs root goes to a small separate helper through Polkit. The
-  helper accepts a fixed list of actions, never commands, and checks each one itself.
-- **Only what was scanned can be cleaned.** The interface never sends file paths, and each scan can be
-  used once.
-- **Deletions stay in their own folder**, even through symlinks, and that folder must be in your home
-  or `/tmp`. Mounted filesystems are refused.
-- **The running kernel and one fallback are always kept.** A kernel removal is simulated first, and
-  refused if APT would touch anything else.
-- **Browser logins, history, bookmarks and cookies are kept.**
-- **Residual configs of databases and container engines are left out**, because purging them can
-  delete their data.
-- **Docker volumes** are only removed after you type `DELETE`. Docker objects are never forced.
-- **One copy of every duplicate always remains.**
-
-Cleaning is permanent, except for duplicates, large files and leftover Flatpak data, which go to Trash.
-
-## Build from source
-
-### With Docker
-
-You need only Docker. Nothing else is installed on your machine.
+**2. Build the package.** The first build downloads its tools and takes the longest.
 
 ```sh
 scripts/docker-build.sh
 ```
 
-### Without Docker
+**3. Install it**
+
+```sh
+sudo apt install ./src-tauri/target/release/bundle/deb/kleansys_0.1.0_amd64.deb
+```
+
+**4. Start it** from your applications menu, or run:
+
+```sh
+kleansys
+```
+
+Do not start KleanSys with `sudo`. It asks for your password when it needs it.
+
+<details>
+<summary><b>Run the AppImage without installing</b></summary>
+
+Follow steps 1 and 2, then run:
+
+```sh
+./src-tauri/target/release/bundle/appimage/kleansys_0.1.0_amd64.AppImage
+```
+
+If it reports that FUSE is missing, add `--appimage-extract-and-run`. The AppImage may ask for your
+password once per action instead of once per cleanup.
+
+</details>
+
+<details>
+<summary><b>Build without Docker</b></summary>
 
 Install Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), then:
 
@@ -114,55 +119,122 @@ npm ci
 npm run tauri build
 ```
 
-Both write the `.deb` and `.AppImage` to `src-tauri/target/release/bundle/`.
+The packages are written to `src-tauri/target/release/bundle/`.
 
-## Develop
+</details>
 
-```sh
-npm ci
-npm run tauri dev      # live reload; needs the Tauri prerequisites
-```
-
-`npm run dev` alone serves only the interface, without the system features.
-
-Run the checks before you commit:
+### Update
 
 ```sh
-npm run typecheck
-scripts/docker-build.sh bash -c 'cd src-tauri && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
+git pull
+scripts/docker-build.sh
+sudo apt install --reinstall ./src-tauri/target/release/bundle/deb/kleansys_*_amd64.deb
 ```
 
-### Project layout
+### Uninstall
 
-```
-src/                      React interface
-  views/                  one file per sidebar entry
-  components/             cleaner panel, gauges, charts, terminal drawer
-  lib/api.ts              typed wrapper around every backend command
-src-tauri/src/            Rust backend, runs as the user
-  cleaner.rs              scan and clean engine, system items
-  devcache.rs             developer caches
-  docker.rs               Docker inspection and removal
-  services.rs             processes, systemd, login apps
-  duplicates.rs           duplicate and large files
-  monitor.rs              dashboard readings
-  runner.rs               command execution, feeds the terminal drawer
-  privileged.rs           bridge to the root helper
-  safety.rs, fsutil.rs    path guards, measuring and deleting
-src-tauri/helper/         the only KleanSys code that runs as root
-packaging/                Polkit policy, desktop entry, build image
+```sh
+sudo apt remove kleansys
 ```
 
-- [Architecture](docs/ARCHITECTURE.md): how cleaning and root access work, and how to add an item
-- [Requirements and status](docs/REQUIREMENTS.md): what has been tested, and what has not
+## Usage
 
-## Known limits
+1. Open **System cleaner** and click **Scan**. Scanning changes nothing.
+2. Tick a whole section, a single item, or open **parts** to choose inside an item.
+3. Click **Clean selected**, check the list and confirm.
 
-- **Memory:** KleanSys uses about 160 MB when idle. An empty WebKitGTK window already takes about
-  130 MB of that.
-- **Graphics:** GPU compositing is off by default to save memory. If the interface feels slow, start it
-  with `WEBKIT_DISABLE_COMPOSITING_MODE=0 kleansys`.
+**Select recommended** ticks only low-risk items: caches that are rebuilt or downloaded again, superseded
+snap revisions, old logs and crash reports. Items marked **Review first** or **May hold personal data** are
+never ticked for you.
+
+| Item | What you can choose separately |
+| --- | --- |
+| Browser caches | Web pages, compiled scripts, graphics cache, crash logs |
+| VS Code, JetBrains, npm, Poetry, Cargo | Each cache or log folder |
+| Trash, temporary files, broken links | Each entry |
+| Rotated logs, crash reports | Each file |
+| Residual package configs | Each package |
+| Old kernels and snap revisions | Each version |
+
+A few items are all or nothing, because one command removes them or their files depend on each other:
+the APT cache, orphaned packages, the systemd journal, unused Flatpak runtimes, the pnpm store, and the
+uv and Go build caches.
+
+## Safety
+
+A cleaner is only useful if you can trust it.
+
+- **You see it first.** Only what was scanned and ticked can be removed.
+- **It does not run as root.** A small separate helper does root work through Polkit. It accepts a fixed
+  list of actions, never commands, and checks each one itself.
+- **Your browser data stays.** Logins, history, bookmarks and cookies are never touched.
+- **Your system still boots.** The running kernel and one fallback are always kept.
+- **Your databases stay.** Leftover configs of database packages are skipped, and Docker volumes are
+  removed only after you type `DELETE`.
+- **Deletions cannot wander.** Every path is checked just before removal, including through symlinks.
+- **One copy always remains** when you remove duplicates.
+
+Duplicates, large files and leftover Flatpak data go to Trash. **Everything else is deleted permanently**,
+so check the list before you confirm.
+
+## FAQ
+
+<details>
+<summary><b>Why can't I select my browser's cache?</b></summary>
+
+The browser is running. Close it completely, then click **Scan again**.
+
+</details>
+
+<details>
+<summary><b>Why does it ask for my password?</b></summary>
+
+Packages, system logs and services belong to root. Items that need your password show a lock icon.
+
+</details>
+
+<details>
+<summary><b>How much memory does it use?</b></summary>
+
+About 160 MB when idle. An empty window of WebKitGTK, the web view it is built on, already takes about
+130 MB of that.
+
+</details>
+
+<details>
+<summary><b>The interface feels slow. What can I do?</b></summary>
+
+GPU compositing is off by default to save memory. Turn it on with
+`WEBKIT_DISABLE_COMPOSITING_MODE=0 kleansys`.
+
+</details>
+
+<details>
+<summary><b>Does it work on Fedora or Arch?</b></summary>
+
+No. Package cleaning relies on APT and dpkg, and KleanSys is tested only on Ubuntu and Debian.
+
+</details>
+
+## Project status
+
+KleanSys is at version 0.1.0. The main features work, but some removals, such as old kernels, snaps and
+Flatpak runtimes, have not yet been tested on a real system.
+[Requirements and status](docs/REQUIREMENTS.md) lists what has been tested and what has not.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, checks
+and the rules for code that deletes files. [Architecture](docs/ARCHITECTURE.md) explains how it all fits
+together.
+
+Found a problem? [Open an issue](https://github.com/Tarikul01/kleansys/issues).
+
+## Built with
+
+[Rust](https://www.rust-lang.org/) · [Tauri](https://tauri.app/) · [React](https://react.dev/) ·
+[TypeScript](https://www.typescriptlang.org/) · [Tailwind CSS](https://tailwindcss.com/)
 
 ## License
 
-MIT
+KleanSys is released under the [MIT License](LICENSE).

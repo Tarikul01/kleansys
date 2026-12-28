@@ -31,6 +31,7 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | # | Requirement | Where | Status |
 | --- | --- | --- | --- |
 | B1 | Dry-run scan with sizes; cleans only selected items | `cleaner.rs`, `CleanerPanel.tsx` | Tested |
+| B1a | Choose separate parts of an item, such as only the logs of a browser | `cleaner.rs`, `CleanerPanel.tsx` | Tested (browser, Trash, crash reports, residual configs) |
 | B2 | APT cache, orphaned packages, residual configs | `cleaner.rs`, `helper/src/packages.rs` | Tested |
 | B3 | Old kernels, keeping the running one and one fallback | `helper/src/packages.rs` | Selection tested; removal built |
 | B4 | Disabled snaps, unused Flatpak runtimes, leftover Flatpak data | `cleaner.rs` | Parsing tested; removal built |

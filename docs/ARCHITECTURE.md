@@ -11,11 +11,20 @@ kleansys-helper                 root, accepts typed actions only
 ## Cleaning flow
 
 1. `scan_items` measures everything and keeps the exact targets in backend memory.
-2. The UI shows sizes and previews, and sends back the ids that were ticked.
-3. `clean_items` consumes the scan, so each scan can be used only once.
+2. The UI shows sizes and parts, and sends back what was ticked: item ids, each with the numbers of
+   the chosen parts, or `null` for the whole item.
+3. `clean_items` consumes the scan, so each scan can be used only once. `Item::narrow` reduces an item
+   to its chosen parts and rejects numbers that were not in the scan.
 4. User-level deletions pass `safety::check_deletable` immediately before removal.
 5. Root actions are batched into one `pkexec` call, so there is one password prompt.
 6. The UI scans again and reports what was freed.
+
+### Parts
+
+An item holds one action with a list of targets, and each part points at some of them. `Item::grouped`
+makes one part per `Group`, `Item::contents_of` one per folder, and `Item::delete` one per target.
+Items with fewer than two parts, and commands that cannot be narrowed, are cleaned whole. Call
+`.whole()` (or add the id to `WHOLE` in `devcache.rs`) when files depend on each other.
 
 ## Privilege boundary
 
@@ -36,7 +45,8 @@ plans in the app and runs each system binary through `pkexec`, which may prompt 
 ## Adding a cleaner item
 
 - **Developer cache:** add an entry to `CACHES` in `devcache.rs`.
-- **Browser:** add an entry to `BROWSERS` in `cleaner.rs`, including how to detect it running.
+- **Browser:** add an entry to `BROWSERS` in `cleaner.rs`, including how to detect it running and
+  where its profiles are.
 - **Root item:** add a `PrivAction` variant, validate it in `plan`, and add a test that a bad
   request is refused.
 

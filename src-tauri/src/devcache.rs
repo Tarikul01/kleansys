@@ -1,7 +1,7 @@
 //! Package-manager, compiler and IDE caches. Only data that the tool rebuilds
 //! or downloads again is listed: no virtualenvs, settings or local history.
 
-use crate::cleaner::{Action, Item, Risk, Target};
+use crate::cleaner::{Action, Group, Item, Risk};
 use crate::fsutil::{self, Program, Running};
 use crate::runner;
 use rayon::prelude::*;
@@ -136,6 +136,10 @@ const CACHES: &[Cache] = &[
     },
 ];
 
+/// Caches whose folders refer to each other or are only hash buckets, so
+/// cleaning a part of them is unsafe or meaningless.
+const WHOLE: &[&str] = &["uv", "go-build"];
+
 struct CodeEditor {
     id: &'static str,
     config: &'static str,
@@ -209,6 +213,7 @@ pub fn scan(home: &Path, running: &Running) -> Vec<Item> {
             let item = Item::contents_of(c.id, c.category, c.label, &dirs)?
                 .describe(c.description)
                 .risk(c.risk);
+            let item = if WHOLE.contains(&c.id) { item.whole() } else { item };
             Some(match c.program {
                 Some(p) => item.guarded(p, running),
                 None => item,
@@ -269,19 +274,14 @@ fn pnpm_store(home: &Path) -> Option<Item> {
 }
 
 fn jetbrains(home: &Path, running: &Running) -> Option<Item> {
-    let targets: Vec<Target> = fsutil::children(&home.join(".cache/JetBrains"))
+    let groups: Vec<Group> = fsutil::children(&home.join(".cache/JetBrains"))
         .into_iter()
         .filter(|ide| ide.file_name().is_some_and(|n| n != "Toolbox"))
         .flat_map(|ide| JETBRAINS_DIRS.iter().map(move |d| ide.join(d)))
-        .flat_map(|root| {
-            fsutil::children(&root).into_iter().map(move |path| Target {
-                path,
-                root: root.clone(),
-            })
-        })
+        .filter_map(|root| Group::contents(&root))
         .collect();
     Some(
-        Item::delete("jetbrains", IDE, "JetBrains IDE caches", targets)?
+        Item::grouped("jetbrains", IDE, "JetBrains IDE caches", groups)?
             .describe("Indexes and caches. Projects are re-indexed on next open; Local History is kept.")
             .guarded(JETBRAINS, running),
     )
@@ -309,12 +309,34 @@ mod tests {
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(p, "x").unwrap();
         }
-        let all: Vec<String> = scan(&home, &Running::snapshot())
-            .into_iter()
-            .flat_map(|i| i.view.preview)
-            .collect();
+        let items = scan(&home, &Running::snapshot());
+        let poetry = items.iter().find(|i| i.view.id == "poetry").unwrap();
+        assert!(poetry.view.parts.is_empty(), "one entry leaves nothing to choose");
+        let all: Vec<String> = items.into_iter().flat_map(|i| i.view.preview).collect();
         let has = |s: &str| all.iter().any(|p| p.contains(s));
         assert!(has("pypoetry/cache") && has("/caches/") && has("CachedData") && has("_cacache"));
         assert!(!has("virtualenvs") && !has("LocalHistory") && !has("User") && !has("_npx"));
+    }
+
+    #[test]
+    fn caches_split_into_their_folders() {
+        let home = crate::safety::test_home().join("dev-parts");
+        for f in [
+            ".npm/_cacache/i",
+            ".npm/_logs/l",
+            ".cache/uv/archive-v0/a",
+            ".cache/uv/wheels-v5/w",
+        ] {
+            let p = home.join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "x").unwrap();
+        }
+        let items = scan(&home, &Running::snapshot());
+        let parts = |id: &str| -> Vec<String> {
+            let item = items.iter().find(|i| i.view.id == id).unwrap();
+            item.view.parts.iter().map(|p| p.label.clone()).collect()
+        };
+        assert_eq!(parts("npm"), ["~/dev-parts/.npm/_cacache", "~/dev-parts/.npm/_logs"]);
+        assert!(parts("uv").is_empty());
     }
 }

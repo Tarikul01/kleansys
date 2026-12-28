@@ -42,7 +42,11 @@ export type CleanItem = {
   needsRoot: boolean;
   blocked: string | null;
   preview: string[];
+  /** Pieces that can be cleaned separately; empty when it is all or nothing. */
+  parts: { label: string; detail: string; size: number }[];
 };
+/** `parts` holds positions in `CleanItem.parts`; null cleans the whole item. */
+export type CleanPick = { id: string; parts: number[] | null };
 
 export type ScanReport = { items: CleanItem[]; notes: string[] };
 export type CleanResult = { id: string; label: string; ok: boolean; freed: number; message: string };
@@ -97,7 +101,7 @@ export const api = {
   metrics: () => invoke<Metrics>("metrics"),
 
   scan: (scope: Scope) => invoke<ScanReport>("scan_items", { scope }),
-  clean: (scope: Scope, ids: string[]) => invoke<CleanResult[]>("clean_items", { scope, ids }),
+  clean: (scope: Scope, picks: CleanPick[]) => invoke<CleanResult[]>("clean_items", { scope, picks }),
 
   docker: () => invoke<DockerOverview>("docker_overview"),
   removeContainers: (ids: string[]) => invoke<number>("docker_remove_containers", { ids }),

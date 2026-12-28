@@ -1,11 +1,23 @@
 import { ChevronRight, Lock, ScanSearch, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { api, type CleanItem, type CleanResult, type Scope } from "../lib/api";
+import { api, type CleanItem, type CleanPick, type CleanResult, type Scope } from "../lib/api";
 import { bytes, plural, sum } from "../lib/format";
 import { useSelection, useTask } from "../lib/hooks";
 import { Button, Check, Dialog, Notice, Panel, Tag } from "./ui";
 
 const size = (items: CleanItem[]) => `${items.some((i) => i.estimated) ? "≈ " : ""}${bytes(sum(items, (i) => i.size))}`;
+
+/** Selection keys: one per part, or one for an item that is all or nothing. */
+const keysOf = (item: CleanItem) => (item.parts.length > 0 ? item.parts.map((_, n) => `${item.id}\n${n}`) : [item.id]);
+
+/** The ticked part of an item, or null when nothing in it is ticked. */
+function pick(item: CleanItem, selected: ReadonlySet<string>): (CleanPick & { item: CleanItem }) | null {
+  const keys = keysOf(item);
+  const parts = keys.flatMap((k, n) => (selected.has(k) ? [n] : []));
+  if (parts.length === 0) return null;
+  if (parts.length === keys.length) return { id: item.id, parts: null, item };
+  return { id: item.id, parts, item: { ...item, size: sum(parts, (n) => item.parts[n].size) } };
+}
 
 /** Scan, preview, select, confirm, clean. Used for system and developer caches. */
 export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) {
@@ -32,7 +44,7 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
     return run("clean", async () => {
       // The backend discards a scan once it is used, so always scan again.
       try {
-        setResults(await api.clean(scope, chosen.map((i) => i.id)));
+        setResults(await api.clean(scope, picks.map(({ id, parts }) => ({ id, parts }))));
       } finally {
         await load();
       }
@@ -40,7 +52,9 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
   };
 
   const all = items ?? [];
-  const chosen = all.filter((i) => selected.has(i.id));
+  const picks = all.flatMap((i) => pick(i, selected) ?? []);
+  // The chosen items, with the size of only what is ticked in each.
+  const chosen = picks.map((p) => p.item);
   const categories = [...new Set(all.map((i) => i.category))];
   const failed = results?.filter((r) => !r.ok) ?? [];
   const usable = (list: CleanItem[]) => list.filter((i) => !i.blocked);
@@ -52,7 +66,7 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
           {items === null ? intro : `${size(all)} found in ${plural(all.length, "item")}. Nothing is removed until you clean.`}
         </p>
         {items !== null && all.length > 0 && (
-          <Button onClick={() => replace(usable(all).filter((i) => i.risk === "safe").map((i) => i.id))} disabled={busy !== null}>
+          <Button onClick={() => replace(usable(all).filter((i) => i.risk === "safe").flatMap(keysOf))} disabled={busy !== null}>
             <Sparkles size={15} /> Select recommended
           </Button>
         )}
@@ -81,24 +95,24 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
 
       {categories.map((category) => {
         const group = all.filter((i) => i.category === category);
-        const open = usable(group);
-        const on = open.filter((i) => selected.has(i.id)).length;
+        const keys = usable(group).flatMap(keysOf);
+        const on = keys.filter((k) => selected.has(k)).length;
         return (
           <Panel key={category}>
             <label className="flex items-center gap-3 px-4 pt-3.5 pb-2">
               <Check
                 label={`Select all in ${category}`}
-                checked={on > 0 && on === open.length}
+                checked={on > 0 && on === keys.length}
                 partial={on > 0}
-                disabled={open.length === 0 || busy !== null}
-                onChange={(v) => toggle(open.map((i) => i.id), v)}
+                disabled={keys.length === 0 || busy !== null}
+                onChange={(v) => toggle(keys, v)}
               />
               <h2 className="flex-1 font-medium">{category}</h2>
               <span className="text-muted tabular-nums">{size(group)}</span>
             </label>
             <ul className="pb-2">
               {group.map((item) => (
-                <Row key={item.id} item={item} checked={selected.has(item.id)} disabled={busy !== null} onChange={(v) => toggle([item.id], v)} />
+                <Row key={item.id} item={item} selected={selected} disabled={busy !== null} toggle={toggle} />
               ))}
             </ul>
           </Panel>
@@ -116,10 +130,13 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
           onClose={() => setConfirming(false)}
         >
           <ul className="flex flex-col gap-1.5">
-            {chosen.map((i) => (
-              <li key={i.id} className="flex justify-between gap-4">
-                <span>{i.label}</span>
-                <span className="text-muted tabular-nums">{size([i])}</span>
+            {picks.map(({ id, parts, item }) => (
+              <li key={id} className="flex justify-between gap-4">
+                <span>
+                  {item.label}
+                  {parts && <span className="text-muted"> ({parts.length} of {item.parts.length} parts)</span>}
+                </span>
+                <span className="text-muted tabular-nums">{size([item])}</span>
               </li>
             ))}
           </ul>
@@ -131,13 +148,22 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
   );
 }
 
-function Row({ item, checked, disabled, onChange }: { item: CleanItem; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+function Row({ item, selected, disabled, toggle }: {
+  item: CleanItem;
+  selected: ReadonlySet<string>;
+  disabled: boolean;
+  toggle: (keys: string[], on: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
+  const keys = keysOf(item);
+  const on = keys.filter((k) => selected.has(k)).length;
+  const split = item.parts.length > 0;
+  const locked = disabled || item.blocked !== null;
   return (
     <li>
       <div className="flex items-start gap-3 px-4 py-2 hover:bg-raised/50">
         <span className="pt-0.5">
-          <Check label={item.label} checked={checked} disabled={disabled || item.blocked !== null} onChange={onChange} />
+          <Check label={item.label} checked={on === keys.length} partial={on > 0} disabled={locked} onChange={(v) => toggle(keys, v)} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -157,12 +183,33 @@ function Row({ item, checked, disabled, onChange }: { item: CleanItem; checked: 
           onClick={() => setOpen(!open)}
           className="flex items-center gap-1 pt-0.5 text-xs text-muted hover:text-ink"
         >
-          {plural(item.count, "entry", "entries")}
+          {split
+            ? on > 0 && on < keys.length ? `${on} of ${keys.length} parts` : plural(keys.length, "part")
+            : plural(item.count, "entry", "entries")}
           <ChevronRight size={14} className={`transition-transform ${open ? "rotate-90" : ""}`} />
         </button>
         <span className="w-24 text-right tabular-nums">{size([item])}</span>
       </div>
-      {open && (
+      {open && split && (
+        <ul className="mx-4 mb-2 ml-11 max-h-72 overflow-y-auto rounded-md bg-base py-1">
+          {item.parts.map((part, n) => (
+            <li key={keys[n]}>
+              <label className="flex items-center gap-3 px-3 py-1.5 hover:bg-raised/50">
+                <Check label={part.label} checked={selected.has(keys[n])} disabled={locked} onChange={(v) => toggle([keys[n]], v)} />
+                <span className="min-w-0 flex-1 text-xs break-all">
+                  {part.label}
+                  {part.detail && <span className="ml-2 font-mono text-muted">{part.detail}</span>}
+                </span>
+                {part.size > 0 && <span className="text-xs text-muted tabular-nums">{bytes(part.size)}</span>}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && !split && item.preview.length > 1 && (
+        <p className="mx-4 mb-1 ml-11 text-xs text-muted">These are removed together and cannot be chosen one by one.</p>
+      )}
+      {open && !split && (
         <ul className="mx-4 mb-2 ml-11 max-h-52 overflow-y-auto rounded-md bg-base px-3 py-2 font-mono text-xs leading-5 text-muted select-text">
           {item.preview.map((p) => <li key={p} className="break-all">{p}</li>)}
         </ul>

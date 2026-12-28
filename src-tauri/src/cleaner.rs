@@ -1,15 +1,15 @@
 //! Dry-run scanner and executor behind the System and Developer cleaners.
 //!
 //! A scan produces items whose exact targets stay in backend memory. The
-//! frontend can only ask for scanned item ids to be cleaned, so what was shown
-//! in the preview is all that can be removed.
+//! frontend can only ask for scanned item ids, and numbered parts of them, to be
+//! cleaned, so what was shown in the preview is all that can be removed.
 
 use crate::fsutil::{self, Program, Running};
 use crate::runner::{self, Stream};
 use crate::{devcache, privileged, safety};
 use kleansys_helper::{packages, query, sysfiles, PrivAction};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -18,6 +18,8 @@ use tauri::{AppHandle, State};
 use walkdir::WalkDir;
 
 const PREVIEW_LIMIT: usize = 200;
+/// Parts beyond this many are offered as one combined last part.
+const PART_LIMIT: usize = 200;
 const JOURNAL_DAYS: u32 = 7;
 const TMP_IDLE: Duration = Duration::from_secs(24 * 3600);
 
@@ -54,6 +56,24 @@ pub struct ItemView {
     pub needs_root: bool,
     pub blocked: Option<String>,
     pub preview: Vec<String>,
+    /// Pieces that can be cleaned separately; empty when it is all or nothing.
+    pub parts: Vec<PartView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PartView {
+    pub label: String,
+    /// Where it is, when the label does not already say so.
+    pub detail: String,
+    pub size: u64,
+}
+
+/// Targets that are offered as one part.
+#[derive(Debug, Clone)]
+pub struct Group {
+    pub label: String,
+    pub detail: String,
+    pub targets: Vec<Target>,
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +93,26 @@ pub enum Action {
     Privileged(PrivAction),
 }
 
+impl Action {
+    /// Keep only the entries at `keep`. Fails for commands that cannot be narrowed.
+    fn retain(&mut self, keep: &HashSet<usize>) -> Result<(), String> {
+        fn pick<T>(list: &mut Vec<T>, keep: &HashSet<usize>) {
+            let mut index = 0;
+            list.retain(|_| {
+                index += 1;
+                keep.contains(&(index - 1))
+            });
+        }
+        match self {
+            Self::Delete(t) | Self::Trash(t) | Self::BrokenLinks(t) | Self::TempFiles(t) => pick(t, keep),
+            Self::Privileged(PrivAction::PurgeResidual { packages }) => pick(packages, keep),
+            Self::Privileged(PrivAction::RemoveSystemFiles { paths }) => pick(paths, keep),
+            Self::Tool { .. } | Self::Privileged(_) => return Err("can only be cleaned as a whole".into()),
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Item {
     pub view: ItemView,
@@ -81,6 +121,8 @@ pub struct Item {
     /// Files a root command should remove; re-measured afterwards so that the
     /// reported result is what was freed, not what was hoped for.
     pub evidence: Vec<PathBuf>,
+    /// For each of `view.parts`, the positions of its entries in `action`.
+    members: Vec<Vec<usize>>,
 }
 
 impl Item {
@@ -99,11 +141,68 @@ impl Item {
                 needs_root,
                 blocked: None,
                 preview: vec![],
+                parts: vec![],
             },
             action,
             guard: None,
             evidence: vec![],
+            members: vec![],
         }
+    }
+
+    /// Offer the entries of the action in separately selectable parts, largest
+    /// first. A single part is no choice, so it leaves the item whole.
+    fn parts(mut self, mut parts: Vec<(PartView, Vec<usize>)>) -> Self {
+        if parts.len() < 2 {
+            return self;
+        }
+        parts.sort_by_key(|(p, _)| std::cmp::Reverse(p.size));
+        if parts.len() > PART_LIMIT {
+            let rest = parts.split_off(PART_LIMIT - 1);
+            let view = PartView {
+                label: format!("{} smaller entries", rest.len()),
+                detail: String::new(),
+                size: rest.iter().map(|(p, _)| p.size).sum(),
+            };
+            parts.push((view, rest.into_iter().flat_map(|(_, m)| m).collect()));
+        }
+        (self.view.parts, self.members) = parts.into_iter().unzip();
+        self
+    }
+
+    /// One part per entry of the action, in the same order.
+    fn part_per_entry(self, entries: impl IntoIterator<Item = (String, u64)>) -> Self {
+        let parts = entries.into_iter().enumerate().map(|(i, (label, size))| {
+            let detail = String::new();
+            (PartView { label, detail, size }, vec![i])
+        });
+        self.parts(parts.collect())
+    }
+
+    /// Make the item all or nothing.
+    pub fn whole(mut self) -> Self {
+        self.view.parts.clear();
+        self.members.clear();
+        self
+    }
+
+    /// Reduce the item to the given parts, numbered as in `view.parts`.
+    fn narrow(mut self, parts: &[usize]) -> Result<Self, String> {
+        let chosen: HashSet<usize> = parts.iter().copied().collect();
+        if chosen.is_empty() || chosen.iter().any(|&i| i >= self.members.len()) {
+            return Err(format!("{}: that selection was not in the last scan.", self.view.label));
+        }
+        if chosen.len() == self.members.len() {
+            return Ok(self);
+        }
+        let keep: HashSet<usize> = chosen.iter().flat_map(|&i| self.members[i].iter().copied()).collect();
+        self.action.retain(&keep)?;
+        if let Action::Privileged(PrivAction::RemoveSystemFiles { paths }) = &self.action {
+            self.evidence = paths.clone();
+        }
+        self.view.size = chosen.iter().map(|&i| self.view.parts[i].size).sum();
+        self.view.label = format!("{} ({} of {} parts)", self.view.label, chosen.len(), self.members.len());
+        Ok(self)
     }
 
     pub fn describe(mut self, text: impl Into<String>) -> Self {
@@ -163,31 +262,85 @@ impl Item {
     }
 
     /// Item that deletes everything inside the given directories, keeping the
-    /// directories themselves. `None` when there is nothing to clean.
+    /// directories themselves. `None` when there is nothing to clean. Parts are
+    /// the directories or, if only one has contents, the entries inside it.
     pub fn contents_of(id: &str, category: &'static str, label: &str, dirs: &[PathBuf]) -> Option<Self> {
-        let targets: Vec<Target> = dirs
-            .iter()
-            .flat_map(|root| {
-                fsutil::children(root).into_iter().map(|path| Target {
-                    path,
-                    root: root.clone(),
-                })
-            })
-            .collect();
-        Self::delete(id, category, label, targets)
+        let mut groups: Vec<Group> = dirs.iter().filter_map(|d| Group::contents(d)).collect();
+        if groups.len() == 1 {
+            groups = groups.remove(0).targets.into_iter().map(Group::single).collect();
+        }
+        Self::grouped(id, category, label, groups)
     }
 
+    /// Item that deletes all targets, one part per target.
     pub fn delete(id: &str, category: &'static str, label: &str, targets: Vec<Target>) -> Option<Self> {
-        if targets.is_empty() {
+        Self::grouped(id, category, label, targets.into_iter().map(Group::single).collect())
+    }
+
+    /// Item that deletes the targets of all groups, one part per group.
+    pub fn grouped(id: &str, category: &'static str, label: &str, groups: Vec<Group>) -> Option<Self> {
+        if groups.is_empty() {
             return None;
         }
-        let paths = paths_of(&targets);
-        let usage = fsutil::measure(&paths);
+        let paths: Vec<Vec<PathBuf>> = groups.iter().map(|g| paths_of(&g.targets)).collect();
+        let (sizes, usage) = fsutil::measure_groups(&paths);
+        let mut targets = Vec::new();
+        let mut parts = Vec::new();
+        for (group, usage) in groups.into_iter().zip(sizes) {
+            let start = targets.len();
+            targets.extend(group.targets);
+            let view = PartView {
+                label: group.label,
+                detail: group.detail,
+                size: usage.bytes,
+            };
+            parts.push((view, (start..targets.len()).collect()));
+        }
         Some(
             Self::new(id, category, label, Action::Delete(targets))
                 .sized(usage.bytes, usage.files as usize)
-                .preview(paths.iter().map(|p| p.display().to_string())),
+                .preview(paths.iter().flatten().map(|p| p.display().to_string()))
+                .parts(parts),
         )
+    }
+}
+
+impl Group {
+    fn single(target: Target) -> Self {
+        Self {
+            label: tilde(&target.path),
+            detail: String::new(),
+            targets: vec![target],
+        }
+    }
+
+    /// Everything inside `dir`; `None` when there is nothing.
+    pub fn contents(dir: &Path) -> Option<Self> {
+        let targets: Vec<Target> = fsutil::children(dir)
+            .into_iter()
+            .map(|path| Target {
+                path,
+                root: dir.to_path_buf(),
+            })
+            .collect();
+        (!targets.is_empty()).then(|| Self {
+            label: tilde(dir),
+            detail: String::new(),
+            targets,
+        })
+    }
+
+    fn named(mut self, label: &str) -> Self {
+        self.detail = std::mem::replace(&mut self.label, label.to_string());
+        self
+    }
+}
+
+/// Shorten paths in the home directory to `~/…` for display.
+fn tilde(path: &Path) -> String {
+    match safety::home().ok().and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rel) => format!("~/{}", rel.display()),
+        None => path.display().to_string(),
     }
 }
 
@@ -218,6 +371,13 @@ pub struct CleanResult {
     message: String,
 }
 
+/// What the user ticked: a scanned item, or only some of its parts.
+#[derive(Debug, Deserialize)]
+pub struct Pick {
+    id: String,
+    parts: Option<Vec<usize>>,
+}
+
 #[tauri::command]
 pub async fn scan_items(scope: Scope, state: State<'_, CleanerState>) -> Result<ScanReport, String> {
     let (items, notes) = tauri::async_runtime::spawn_blocking(move || {
@@ -239,7 +399,7 @@ pub async fn scan_items(scope: Scope, state: State<'_, CleanerState>) -> Result<
 pub async fn clean_items(
     app: AppHandle,
     scope: Scope,
-    ids: Vec<String>,
+    picks: Vec<Pick>,
     state: State<'_, CleanerState>,
 ) -> Result<Vec<CleanResult>, String> {
     let _busy = state
@@ -253,7 +413,7 @@ pub async fn clean_items(
         .map_err(|e| e.to_string())?
         .remove(&scope)
         .ok_or("Scan before cleaning.")?;
-    let selected: Vec<Item> = scanned.into_iter().filter(|i| ids.contains(&i.view.id)).collect();
+    let selected = select(scanned, &picks)?;
     if selected.is_empty() {
         return Err("None of the selected items were in the last scan.".into());
     }
@@ -277,6 +437,20 @@ pub async fn clean_items(
         results.push(finish(&app, item, outcome.map(|()| item.freed())));
     }
     Ok(results)
+}
+
+/// Match the picks with the scan. One bad pick rejects the whole request.
+fn select(scanned: Vec<Item>, picks: &[Pick]) -> Result<Vec<Item>, String> {
+    scanned
+        .into_iter()
+        .filter_map(|item| {
+            let pick = picks.iter().find(|p| p.id == item.view.id)?;
+            Some(match &pick.parts {
+                Some(parts) => item.narrow(parts),
+                None => Ok(item),
+            })
+        })
+        .collect()
 }
 
 fn finish(app: &AppHandle, item: &Item, outcome: Result<u64, String>) -> CleanResult {
@@ -453,7 +627,8 @@ fn scan_residual(notes: &mut Vec<String>) -> Result<Vec<Item>, String> {
     .describe("Configuration left behind by packages that were removed but not purged.")
     .risk(Risk::Caution)
     .sized(found.purgeable.iter().map(|p| p.size).sum(), names.len())
-    .preview(names)])
+    .preview(names)
+    .part_per_entry(found.purgeable.iter().map(|p| (p.name.clone(), p.size)))])
 }
 
 fn scan_kernels(notes: &mut Vec<String>) -> Result<Vec<Item>, String> {
@@ -640,6 +815,7 @@ fn scan_logs() -> Vec<Item> {
             .describe(text)
             .sized(files.iter().map(|f| f.1).sum(), files.len())
             .preview(paths.iter().map(|p| p.display().to_string()))
+            .part_per_entry(files.iter().map(|(p, size)| (p.display().to_string(), *size)))
             .evidence(paths),
         );
     };
@@ -732,15 +908,9 @@ fn scan_privacy(home: &Path) -> Vec<Item> {
         .map(|i| i.describe("Image previews; file managers recreate them when needed.")),
     );
     items.extend(
-        Item::contents_of(
-            "trash",
-            PRIVACY,
-            "Trash",
-            &[trash.join("files"), trash.join("info"), trash.join("expunged")],
-        )
-        .map(|mut i| {
+        Item::grouped("trash", PRIVACY, "Trash", trash_groups(&trash)).map(|mut i| {
             i.view.count = fsutil::children(&trash.join("files")).len() as u64;
-            i.describe("Permanently deletes everything in your Trash.")
+            i.describe("Permanently deletes what you select from your Trash.")
                 .risk(Risk::Caution)
         }),
     );
@@ -774,16 +944,58 @@ fn scan_privacy(home: &Path) -> Vec<Item> {
                 root: home.to_path_buf(),
             })
             .collect();
+        let shown: Vec<String> = links
+            .iter()
+            .map(|p| match std::fs::read_link(p) {
+                Ok(t) => format!("{} → {}", tilde(p), t.display()),
+                Err(_) => tilde(p),
+            })
+            .collect();
         items.push(Item::new("broken-links", PRIVACY, "Broken symbolic links", Action::BrokenLinks(targets))
             .describe("Links in visible folders whose target is gone. Hidden folders and links to removable drives are skipped.")
             .risk(Risk::Caution)
             .sized(0, links.len())
-            .preview(links.iter().map(|p| match std::fs::read_link(p) {
-                Ok(t) => format!("{} → {}", p.display(), t.display()),
-                Err(_) => p.display().to_string(),
-            })));
+            .preview(shown.iter().cloned())
+            .part_per_entry(shown.into_iter().map(|l| (l, 0))));
     }
     items
+}
+
+/// Each trashed file together with the record of where it came from, so that a
+/// partly emptied Trash stays consistent. Stray records form a last group.
+fn trash_groups(trash: &Path) -> Vec<Group> {
+    let [files, info, expunged] = ["files", "info", "expunged"].map(|d| trash.join(d));
+    let inside = |root: &Path, path: PathBuf| Target {
+        path,
+        root: root.to_path_buf(),
+    };
+    let mut records: HashSet<PathBuf> = fsutil::children(&info).into_iter().collect();
+    let mut groups: Vec<Group> = Vec::new();
+    for path in fsutil::children(&files) {
+        let name = path.file_name().unwrap_or_default().to_os_string();
+        let mut record = name.clone();
+        record.push(".trashinfo");
+        let record = info.join(record);
+        let mut targets = vec![inside(&files, path)];
+        if records.remove(&record) {
+            targets.push(inside(&info, record));
+        }
+        groups.push(Group {
+            label: name.to_string_lossy().into_owned(),
+            detail: String::new(),
+            targets,
+        });
+    }
+    let mut stray: Vec<Target> = records.into_iter().map(|p| inside(&info, p)).collect();
+    stray.extend(fsutil::children(&expunged).into_iter().map(|p| inside(&expunged, p)));
+    if !stray.is_empty() {
+        groups.push(Group {
+            label: "Leftover Trash records".into(),
+            detail: String::new(),
+            targets: stray,
+        });
+    }
+    groups
 }
 
 fn is_broken_link(path: &Path) -> bool {
@@ -817,7 +1029,24 @@ struct Browser {
     id: &'static str,
     program: Program,
     caches: &'static [&'static str],
+    /// Profile folders. Only the graphics caches and crash reports named below
+    /// are ever taken from them; everything else there is user data.
+    profiles: &'static [&'static str],
 }
+
+/// Graphics caches of Chromium browsers, in the profile folder itself and in
+/// each profile. Rebuilt on the next start.
+const GRAPHICS_CACHES: &[&str] = &[
+    "GPUCache",
+    "GPUPersistentCache",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+    "ShaderCache",
+    "GrShaderCache",
+    "GraphiteDawnCache",
+];
+/// Chromium keeps the first four, Firefox `pending` and `submitted`.
+const CRASH_DIRS: &[&str] = &["new", "pending", "completed", "attachments", "submitted"];
 
 const BROWSERS: &[Browser] = &[
     Browser {
@@ -828,6 +1057,7 @@ const BROWSERS: &[Browser] = &[
             exe: &["/google/chrome"],
         },
         caches: &[".cache/google-chrome", ".var/app/com.google.Chrome/cache"],
+        profiles: &[".config/google-chrome"],
     },
     Browser {
         id: "chromium",
@@ -841,6 +1071,7 @@ const BROWSERS: &[Browser] = &[
             "snap/chromium/common/.cache/chromium",
             ".var/app/org.chromium.Chromium/cache",
         ],
+        profiles: &[".config/chromium", "snap/chromium/common/chromium"],
     },
     Browser {
         id: "firefox",
@@ -854,6 +1085,7 @@ const BROWSERS: &[Browser] = &[
             "snap/firefox/common/.cache/mozilla/firefox",
             ".var/app/org.mozilla.firefox/cache",
         ],
+        profiles: &[".mozilla/firefox", "snap/firefox/common/.mozilla/firefox"],
     },
     Browser {
         id: "brave",
@@ -863,6 +1095,7 @@ const BROWSERS: &[Browser] = &[
             exe: &["/brave"],
         },
         caches: &[".cache/BraveSoftware/Brave-Browser", ".var/app/com.brave.Browser/cache"],
+        profiles: &[".config/BraveSoftware/Brave-Browser"],
     },
     Browser {
         id: "edge",
@@ -872,6 +1105,7 @@ const BROWSERS: &[Browser] = &[
             exe: &["/msedge"],
         },
         caches: &[".cache/microsoft-edge", ".var/app/com.microsoft.Edge/cache"],
+        profiles: &[".config/microsoft-edge"],
     },
 ];
 
@@ -880,19 +1114,79 @@ fn scan_browsers(home: &Path) -> Vec<Item> {
     BROWSERS
         .iter()
         .filter_map(|b| {
-            let dirs: Vec<PathBuf> = b.caches.iter().map(|c| home.join(c)).collect();
-            Item::contents_of(
+            Item::grouped(
                 &format!("browser-{}", b.id),
                 PRIVACY,
                 &format!("{} cache", b.program.label),
-                &dirs,
+                browser_groups(home, b),
             )
             .map(|i| {
-                i.describe("Cached web content. Logins, history, bookmarks and cookies are kept.")
+                i.describe("Cached web content and crash reports. Logins, history, bookmarks and cookies are kept.")
                     .guarded(b.program, &running)
             })
         })
         .collect()
+}
+
+fn browser_groups(home: &Path, browser: &Browser) -> Vec<Group> {
+    // Caches are kept per profile, so "Default" alone would say nothing.
+    let mut caches: BTreeMap<PathBuf, Target> = BTreeMap::new();
+    for root in browser.caches.iter().map(|c| home.join(c)) {
+        for child in fsutil::children(&root) {
+            let inner = if child.is_dir() && !child.is_symlink() {
+                fsutil::children(&child)
+            } else {
+                vec![child]
+            };
+            caches.extend(inner.into_iter().map(|path| {
+                let root = root.clone();
+                (path.clone(), Target { path, root })
+            }));
+        }
+    }
+    let mut groups: Vec<Group> = caches
+        .into_values()
+        .map(|t| {
+            let name = t.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let label = match name.as_str() {
+                "Cache" | "cache2" => "Web page cache",
+                "Code Cache" | "startupCache" => "Compiled script cache",
+                other => other,
+            };
+            Group::single(t).named(label)
+        })
+        .collect();
+
+    for base in browser.profiles.iter().map(|p| home.join(p)) {
+        let profiles = fsutil::children(&base).into_iter().filter(|p| {
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            (name == "Default" || name.starts_with("Profile ")) && p.is_dir() && !p.is_symlink()
+        });
+        for dir in std::iter::once(base.clone()).chain(profiles) {
+            let found: Vec<Target> = GRAPHICS_CACHES
+                .iter()
+                .filter_map(|c| Group::contents(&dir.join(c)))
+                .flat_map(|g| g.targets)
+                .collect();
+            groups.extend(folder_group("Graphics cache", &dir, found));
+        }
+        let crashes = base.join("Crash Reports");
+        let found: Vec<Target> = CRASH_DIRS
+            .iter()
+            .filter_map(|c| Group::contents(&crashes.join(c)))
+            .flat_map(|g| g.targets)
+            .collect();
+        groups.extend(folder_group("Crash logs", &crashes, found));
+    }
+    groups
+}
+
+fn folder_group(label: &str, dir: &Path, targets: Vec<Target>) -> Option<Group> {
+    (!targets.is_empty()).then(|| Group {
+        label: label.to_string(),
+        detail: tilde(dir),
+        targets,
+    })
 }
 
 #[cfg(test)]
@@ -912,6 +1206,129 @@ mod tests {
         assert_eq!(freed, item.view.size);
         assert!(freed >= 8192);
         assert!(!cache.join("a").exists() && cache.join("created-after-scan").exists());
+    }
+
+    fn write(path: PathBuf, size: usize) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![1u8; size]).unwrap();
+    }
+
+    fn part(item: &Item, label: &str) -> usize {
+        let found = item.view.parts.iter().position(|p| p.label == label);
+        found.unwrap_or_else(|| panic!("no part {label:?} in {:?}", item.view.parts))
+    }
+
+    #[test]
+    fn cleans_only_the_chosen_browser_parts() {
+        let home = safety::test_home().join("parts");
+        let cache = home.join(".cache/BraveSoftware/Brave-Browser/Default");
+        let config = home.join(".config/BraveSoftware/Brave-Browser");
+        write(cache.join("Cache/Cache_Data/f"), 40_000);
+        write(cache.join("Code Cache/js/f"), 20_000);
+        write(config.join("Default/GPUCache/data_0"), 8_000);
+        write(config.join("Crash Reports/completed/a.dmp"), 4_000);
+        write(config.join("Crash Reports/settings.dat"), 40);
+        write(config.join("Default/Login Data"), 4_000);
+        write(config.join("Default/History"), 4_000);
+
+        let brave = BROWSERS.iter().find(|b| b.id == "brave").unwrap();
+        let item = Item::grouped("b", PRIVACY, "Brave cache", browser_groups(&home, brave)).unwrap();
+        assert_eq!(item.view.parts.len(), 4, "{:?}", item.view.parts);
+        assert_eq!(item.view.size, item.view.parts.iter().map(|p| p.size).sum::<u64>());
+
+        let picks = [part(&item, "Compiled script cache"), part(&item, "Crash logs")];
+        let narrowed = item.clone().narrow(&picks).unwrap();
+        assert_eq!(narrowed.view.label, "Brave cache (2 of 4 parts)");
+        assert_eq!(apply(narrowed.action).unwrap(), narrowed.view.size);
+        assert!(!cache.join("Code Cache").exists() && !config.join("Crash Reports/completed/a.dmp").exists());
+        assert!(cache.join("Cache/Cache_Data/f").exists() && config.join("Default/GPUCache/data_0").exists());
+
+        apply(item.action).unwrap();
+        assert!(!cache.join("Cache").exists() && !config.join("Default/GPUCache/data_0").exists());
+        for kept in ["Default/Login Data", "Default/History", "Crash Reports/settings.dat"] {
+            assert!(config.join(kept).exists(), "{kept}");
+        }
+    }
+
+    #[test]
+    fn trashed_files_go_with_their_record() {
+        let trash = safety::test_home().join("parts-trash/Trash");
+        for name in ["a.txt", "b.txt"] {
+            write(trash.join("files").join(name), 5_000);
+            write(trash.join(format!("info/{name}.trashinfo")), 50);
+        }
+        write(trash.join("info/gone.trashinfo"), 50);
+        let item = Item::grouped("t", PRIVACY, "Trash", trash_groups(&trash)).unwrap();
+        assert_eq!(item.view.parts.len(), 3);
+        let only_a = item.clone().narrow(&[part(&item, "a.txt")]).unwrap();
+        apply(only_a.action).unwrap();
+        assert!(!trash.join("files/a.txt").exists() && !trash.join("info/a.txt.trashinfo").exists());
+        assert!(trash.join("files/b.txt").exists() && trash.join("info/b.txt.trashinfo").exists());
+        assert!(trash.join("info/gone.trashinfo").exists());
+    }
+
+    #[test]
+    fn root_actions_are_narrowed_with_their_evidence() {
+        let paths: Vec<PathBuf> = ["/var/crash/a", "/var/crash/b", "/var/crash/c"]
+            .map(Into::into)
+            .to_vec();
+        let item = Item::new(
+            "crash",
+            LOGS,
+            "Crash reports",
+            Action::Privileged(PrivAction::RemoveSystemFiles { paths: paths.clone() }),
+        )
+        .sized(60, 3)
+        .part_per_entry(
+            paths
+                .iter()
+                .zip([10, 30, 20])
+                .map(|(p, s)| (p.display().to_string(), s)),
+        )
+        .evidence(paths);
+        // Parts are listed largest first, so numbers must not be taken as positions.
+        assert_eq!(item.view.parts[0].label, "/var/crash/b");
+        let narrowed = item.narrow(&[0, 2]).unwrap();
+        let want: Vec<PathBuf> = vec!["/var/crash/a".into(), "/var/crash/b".into()];
+        assert_eq!((narrowed.view.size, &narrowed.evidence), (40, &want));
+        assert!(
+            matches!(narrowed.action, Action::Privileged(PrivAction::RemoveSystemFiles { paths }) if paths == want)
+        );
+    }
+
+    #[test]
+    fn bad_part_selections_are_refused() {
+        let home = safety::test_home().join("parts-bad");
+        write(home.join("c/a"), 10);
+        write(home.join("c/b"), 10);
+        let item = Item::contents_of("x", PRIVACY, "x", &[home.join("c")]).unwrap();
+        for bad in [vec![], vec![2], vec![0, 9]] {
+            let pick = Pick {
+                id: "x".into(),
+                parts: Some(bad),
+            };
+            assert!(select(vec![item.clone()], &[pick]).is_err());
+        }
+        let whole = Item::new("apt", PACKAGES, "apt", Action::Privileged(PrivAction::AptClean));
+        assert!(whole.narrow(&[0]).is_err());
+        let unknown = Pick {
+            id: "other".into(),
+            parts: None,
+        };
+        assert!(select(vec![item], &[unknown]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn long_lists_end_in_a_combined_part() {
+        let n = PART_LIMIT + 50;
+        let packages: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
+        let action = Action::Privileged(PrivAction::PurgeResidual {
+            packages: packages.clone(),
+        });
+        let item = Item::new("r", PACKAGES, "r", action).part_per_entry(packages.into_iter().map(|p| (p, 1)));
+        assert_eq!(item.view.parts.len(), PART_LIMIT);
+        assert_eq!(item.members.iter().map(Vec::len).sum::<usize>(), n);
+        assert_eq!(item.view.parts.iter().map(|p| p.size).sum::<u64>(), n as u64);
     }
 
     #[test]

@@ -30,20 +30,36 @@ impl Tally {
         }
         self
     }
+
+    /// Hardlinked files count only if every link is included.
+    fn total(&self) -> Usage {
+        let mut usage = self.usage;
+        usage.bytes += self
+            .linked
+            .values()
+            .filter(|(seen, total, _)| seen >= total)
+            .map(|(.., b)| b)
+            .sum::<u64>();
+        usage
+    }
+}
+
+fn tally_all(paths: &[PathBuf]) -> Tally {
+    paths.par_iter().map(|p| tally(p)).reduce(Tally::default, Tally::merge)
 }
 
 /// Space that deleting all `paths` would really free: allocated blocks rather
 /// than apparent size, and hardlinked files only if every link is included.
 pub fn measure(paths: &[PathBuf]) -> Usage {
-    let tally = paths.par_iter().map(|p| tally(p)).reduce(Tally::default, Tally::merge);
-    let mut usage = tally.usage;
-    usage.bytes += tally
-        .linked
-        .values()
-        .filter(|(seen, total, _)| seen >= total)
-        .map(|(.., b)| b)
-        .sum::<u64>();
-    usage
+    tally_all(paths).total()
+}
+
+/// Measure each group on its own and all of them together, in one pass. The
+/// total can exceed the sum when files are hardlinked across groups.
+pub fn measure_groups(groups: &[Vec<PathBuf>]) -> (Vec<Usage>, Usage) {
+    let tallies: Vec<Tally> = groups.par_iter().map(|g| tally_all(g)).collect();
+    let each = tallies.iter().map(Tally::total).collect();
+    (each, tallies.into_iter().fold(Tally::default(), Tally::merge).total())
 }
 
 fn tally(path: &Path) -> Tally {
@@ -182,7 +198,10 @@ mod tests {
         fs::write(&a, vec![1u8; 64 * 1024]).unwrap();
         fs::hard_link(&a, &b).unwrap();
         assert_eq!(measure(std::slice::from_ref(&a)).bytes, 0);
-        assert_eq!(measure(&[a.clone(), b]).bytes, a.metadata().unwrap().blocks() * 512);
+        let full = a.metadata().unwrap().blocks() * 512;
+        assert_eq!(measure(&[a.clone(), b.clone()]).bytes, full);
+        let (each, total) = measure_groups(&[vec![a], vec![b]]);
+        assert_eq!((each[0].bytes, each[1].bytes, total.bytes), (0, 0, full));
     }
 
     #[test]

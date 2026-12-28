@@ -66,11 +66,14 @@ KleanSys runs on Ubuntu 22.04 or later and Debian 12 or later, on a 64-bit PC (a
 **1. Download** `kleansys_<version>_amd64.deb` from the
 [latest release](https://github.com/Tarikul01/kleansys/releases/latest).
 
-**2. Install it** from the folder you downloaded it to:
+**2. Install it.** Go to the folder that holds the downloaded file, usually `Downloads`:
 
 ```sh
+cd ~/Downloads
 sudo apt install ./kleansys_*_amd64.deb
 ```
+
+`Unsupported file` means the package is not in the current folder. Run `ls *.deb` to check.
 
 **3. Start it** from your applications menu, or run:
 
@@ -89,6 +92,7 @@ only one matches the command.
 Download the `.AppImage` from the [latest release](https://github.com/Tarikul01/kleansys/releases/latest), then:
 
 ```sh
+cd ~/Downloads
 chmod +x kleansys_*_amd64.AppImage
 ./kleansys_*_amd64.AppImage
 ```

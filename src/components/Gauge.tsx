@@ -30,7 +30,8 @@ export function Gauge({ label, value, detail, warnAt = 80, criticalAt = 92 }: {
             {...ring}
             stroke={stroke}
             strokeDasharray={`${CIRCLE * ARC * (v / 100)} ${CIRCLE}`}
-            style={{ transition: "stroke-dasharray 300ms ease-out", opacity: v < 0.5 ? 0 : 1 }}
+            // No transition: without GPU compositing every frame is painted by the CPU.
+            style={{ opacity: v < 0.5 ? 0 : 1 }}
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">

@@ -23,7 +23,7 @@ export function Services({ active }: { active: boolean }) {
   );
 }
 
-const MAX_ROWS = 250;
+const MAX_ROWS = 100;
 type SortKey = "pid" | "name" | "cpu" | "memory";
 
 function Processes({ active }: { active: boolean }) {
@@ -40,7 +40,7 @@ function Processes({ active }: { active: boolean }) {
       setError(message(e));
     }
   };
-  usePolling(load, 2000, active);
+  usePolling(load, 3000, active);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -77,12 +77,14 @@ function Processes({ active }: { active: boolean }) {
     </th>
   );
 
+  // Keep the search and sorting, but not a hidden table.
+  if (!active) return null;
   return (
     <>
       {error && <Notice kind="bad" onClose={() => setError(null)}>{error}</Notice>}
       <Panel
         title={rows ? plural(shown.length, "process", "processes") : error ? "Processes unavailable" : "Reading processes…"}
-        detail="CPU is measured per thread, so busy programs can exceed 100%."
+        detail="100% CPU is one full thread. Memory leaves out libraries shared with other programs."
         actions={<SearchBox value={query} onChange={setQuery} placeholder="Search name, command, user or PID" />}
       >
         <table className="w-full table-fixed text-left">

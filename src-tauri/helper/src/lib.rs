@@ -63,6 +63,15 @@ pub enum PrivAction {
     JournalVacuum {
         days: u32,
     },
+    /// Purge a package. `expected` is every package the user was told would go;
+    /// APT wanting to remove anything else is refused.
+    UninstallPackage {
+        name: String,
+        expected: Vec<String>,
+    },
+    UninstallSnap {
+        name: String,
+    },
     RemoveSystemFiles {
         paths: Vec<PathBuf>,
     },
@@ -143,6 +152,21 @@ pub fn plan(action: &PrivAction) -> Result<Vec<Step>, String> {
                 return Err(format!("{name} revision {revision} is not a disabled snap"));
             }
             Ok(vec![exec(SNAP, &["remove", name, &format!("--revision={revision}")])])
+        }
+        PrivAction::UninstallPackage { name, expected } => {
+            if let Some(extra) = packages::removal(name)?.iter().find(|p| !expected.contains(&p.name)) {
+                return Err(format!("removing {name} would now also remove {}", extra.name));
+            }
+            Ok(vec![exec(
+                APT_GET,
+                &["-y", "-o", "DPkg::Lock::Timeout=60", "purge", "--", name],
+            )])
+        }
+        PrivAction::UninstallSnap { name } => {
+            if !packages::snap_apps()?.iter().any(|s| &s.name == name) {
+                return Err(format!("{name} is not a removable snap app"));
+            }
+            Ok(vec![exec(SNAP, &["remove", "--purge", name])])
         }
         PrivAction::JournalVacuum { days } => {
             if !(1..=365).contains(days) {

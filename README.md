@@ -9,7 +9,7 @@
 A system monitor and cleaner for Ubuntu and Debian that deletes nothing until you confirm.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
-![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-2fb8a0)
+![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-2fb8a0)
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
 ![Built with Rust](https://img.shields.io/badge/Rust-333?logo=rust&logoColor=white)
@@ -34,6 +34,7 @@ your normal user and asks for your password only when an action needs it.
 
 - 📊 **Live dashboard:** CPU per thread, memory, swap, disks, network, disk activity and temperatures.
 - 🧹 **System cleaner:** package leftovers, old kernels and snaps, logs, crash reports, Trash and browser caches.
+- 📦 **Installed apps:** see the disk, memory and CPU each app uses, and uninstall it together with its settings, caches and data.
 - 🐳 **Docker cleanup:** stopped containers, unused images, volumes, networks and build cache.
 - 🛠️ **Developer caches:** npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code and JetBrains.
 - ⚙️ **Processes and services:** end processes, control systemd services and choose what starts at login.
@@ -46,6 +47,14 @@ your normal user and asks for your password only when an action needs it.
 **Dashboard**
 
 <img src="docs/images/dashboard.png" width="850" alt="Dashboard with CPU, memory, swap and disk gauges">
+
+**Cleaner overview**
+
+<img src="docs/images/cleaner-charts.png" width="850" alt="System cleaner charts of space by category, largest items and the selected share">
+
+**Installed apps**
+
+<img src="docs/images/apps.png" width="850" alt="Installed apps with disk, memory and CPU use and uninstall buttons">
 
 **Developer caches**
 
@@ -168,6 +177,17 @@ A few items are all or nothing, because one command removes them or their files 
 the APT cache, orphaned packages, the systemd journal, unused Flatpak runtimes, the pnpm store, and the
 uv and Go build caches.
 
+### Uninstall an app completely
+
+1. Open **Installed apps**, or click the app count on the dashboard.
+2. Click **Uninstall** next to the app. Close the app first if it is running.
+3. Check what goes: the app, packages that depend on it, and its files in your home folder. Untick any
+   files you want to keep.
+4. Confirm. Ticked files are deleted permanently, including saved logins and history.
+
+It covers APT, Snap and Flatpak apps. Files are matched by the app's own name, so an app that stores data
+under a different name may leave something behind. System parts, databases and container engines are locked.
+
 ## Safety
 
 A cleaner is only useful if you can trust it.
@@ -175,7 +195,8 @@ A cleaner is only useful if you can trust it.
 - **You see it first.** Only what was scanned and ticked can be removed.
 - **It does not run as root.** A small separate helper does root work through Polkit. It accepts a fixed
   list of actions, never commands, and checks each one itself.
-- **Your browser data stays.** Logins, history, bookmarks and cookies are never touched.
+- **Your browser data stays.** Cleaning never touches logins, history, bookmarks or cookies. Only
+  uninstalling the browser with its files removes them.
 - **Your system still boots.** The running kernel and one fallback are always kept.
 - **Your databases stay.** Leftover configs of database packages are skipped, and Docker volumes are
   removed only after you type `DELETE`.
@@ -204,8 +225,8 @@ Packages, system logs and services belong to root. Items that need your password
 <details>
 <summary><b>How much memory does it use?</b></summary>
 
-About 160 MB when idle. An empty window of WebKitGTK, the web view it is built on, already takes about
-130 MB of that.
+About 210 MB, and under 1% of one CPU core on the dashboard. Most of the memory is WebKitGTK, the web view it
+is built on. Process lists that show more count shared libraries again for each process.
 
 </details>
 
@@ -226,7 +247,7 @@ No. Package cleaning relies on APT and dpkg, and KleanSys is tested only on Ubun
 
 ## Project status
 
-KleanSys is at version 0.1.0. The main features work, but some removals, such as old kernels, snaps and
+KleanSys is at version 0.2.0. The main features work, but some removals, such as old kernels, snaps and
 Flatpak runtimes, have not yet been tested on a real system.
 [Requirements and status](docs/REQUIREMENTS.md) lists what has been tested and what has not.
 

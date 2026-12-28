@@ -1,15 +1,17 @@
-import { Activity, Boxes, BrushCleaning, Copy, Gauge as GaugeIcon } from "lucide-react";
+import { Activity, AppWindow, Boxes, BrushCleaning, Copy, Gauge as GaugeIcon } from "lucide-react";
 import { type ComponentType, useState } from "react";
 import { TerminalDrawer } from "./components/TerminalDrawer";
+import { Apps } from "./views/Apps";
 import { Cleaner } from "./views/Cleaner";
 import { Dashboard } from "./views/Dashboard";
 import { Developer } from "./views/Developer";
 import { Duplicates } from "./views/Duplicates";
 import { Services } from "./views/Services";
 
-const VIEWS: { id: string; label: string; icon: typeof GaugeIcon; view: ComponentType<{ active: boolean }> }[] = [
+const VIEWS: { id: string; label: string; icon: typeof GaugeIcon; view: ComponentType<{ active: boolean; go: (id: string) => void }> }[] = [
   { id: "dashboard", label: "Dashboard", icon: GaugeIcon, view: Dashboard },
   { id: "cleaner", label: "System cleaner", icon: BrushCleaning, view: Cleaner },
+  { id: "apps", label: "Installed apps", icon: AppWindow, view: Apps },
   { id: "developer", label: "Docker & dev tools", icon: Boxes, view: Developer },
   { id: "services", label: "Processes & services", icon: Activity, view: Services },
   { id: "duplicates", label: "Duplicate files", icon: Copy, view: Duplicates },
@@ -44,7 +46,7 @@ export function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         {VIEWS.filter((v) => visited.includes(v.id)).map(({ id, view: View }) => (
           <main key={id} hidden={id !== current} className="min-h-0 flex-1 overflow-y-auto">
-            <View active={id === current} />
+            <View active={id === current} go={go} />
           </main>
         ))}
         <TerminalDrawer />

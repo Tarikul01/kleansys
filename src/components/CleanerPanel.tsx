@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, type CleanItem, type CleanPick, type CleanResult, type Scope } from "../lib/api";
 import { bytes, plural, sum } from "../lib/format";
 import { useSelection, useTask } from "../lib/hooks";
+import { CleanerCharts } from "./CleanerCharts";
 import { Button, Check, Dialog, Notice, Panel, Tag } from "./ui";
 
 const size = (items: CleanItem[]) => `${items.some((i) => i.estimated) ? "≈ " : ""}${bytes(sum(items, (i) => i.size))}`;
@@ -92,6 +93,8 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
         </Notice>
       )}
       {items?.length === 0 && busy === null && <Notice kind="good">Nothing to clean here.</Notice>}
+
+      {all.length > 0 && <CleanerCharts items={all} categories={categories} selected={sum(chosen, (i) => i.size)} />}
 
       {categories.map((category) => {
         const group = all.filter((i) => i.category === category);

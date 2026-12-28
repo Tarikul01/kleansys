@@ -26,6 +26,20 @@ makes one part per `Group`, `Item::contents_of` one per folder, and `Item::delet
 Items with fewer than two parts, and commands that cannot be narrowed, are cleaned whole. Call
 `.whole()` (or add the id to `WHOLE` in `devcache.rs`) when files depend on each other.
 
+## Uninstalling an app
+
+1. `list_apps` joins dpkg, snap and Flatpak with their menu entries, and keeps the result in the backend.
+2. `plan_uninstall` simulates the removal, finds the app's files in the home folder and changes nothing.
+3. `uninstall_app` consumes the plan. It refuses a running app, removes the package first, and only then
+   deletes the ticked files. If the package cannot be removed, the files stay.
+
+Files are matched by the package name, menu entry name and window class in `.config`, `.cache`,
+`.local/share`, `.local/state` and dot folders. A name that two installed apps share, or that is in
+`SHARED_NAMES`, never matches. Folders with other names go in `KNOWN`.
+
+The helper repeats the simulation and refuses if APT would remove anything protected, or anything the user
+was not shown. Protected packages are listed in `CORE` and `DATA_BEARING` in `packages.rs`.
+
 ## Privilege boundary
 
 `kleansys_helper::plan` turns a `PrivAction` into fixed commands after checking it against the live

@@ -1,15 +1,17 @@
+import { AppWindow, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Gauge } from "../components/Gauge";
 import { HISTORY, RateChart } from "../components/RateChart";
 import { Notice, Page, Panel } from "../components/ui";
 import { api, type Metrics, type SystemInfo } from "../lib/api";
-import { bytes, duration, memory, message, percent } from "../lib/format";
+import { bytes, duration, memory, message, percent, plural } from "../lib/format";
 import { usePolling } from "../lib/hooks";
 
 const INTERVAL = 1500;
 type Rates = Pick<Metrics, "netDown" | "netUp" | "diskRead" | "diskWrite">;
 
-export function Dashboard({ active }: { active: boolean }) {
+export function Dashboard({ active, go }: { active: boolean; go: (id: string) => void }) {
+  const [apps, setApps] = useState<Awaited<ReturnType<typeof api.appSummary>> | null>(null);
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [now, setNow] = useState<Metrics | null>(null);
   const [history, setHistory] = useState<Rates[]>([]);
@@ -18,6 +20,10 @@ export function Dashboard({ active }: { active: boolean }) {
   useEffect(() => {
     api.systemInfo().then(setInfo, (e) => setError(message(e)));
   }, []);
+  useEffect(() => {
+    // Count again on every visit, since apps may have been removed meanwhile.
+    if (active) api.appSummary().then(setApps, () => setApps(null));
+  }, [active]);
   usePolling(async () => {
     try {
       const m = await api.metrics();
@@ -57,6 +63,18 @@ export function Dashboard({ active }: { active: boolean }) {
           <Gauge key={d.label} label={`${d.label} disk`} value={percent(d)} detail={`${bytes(d.used)} of ${bytes(d.total)}`} />
         ))}
       </Panel>
+
+      <button type="button" onClick={() => go("apps")} className="flex items-center gap-4 rounded-lg bg-panel px-4 py-3.5 text-left hover:bg-raised">
+        <AppWindow size={22} className="shrink-0 text-accent" />
+        <span className="text-2xl font-medium tabular-nums">{apps ? apps.apps.toLocaleString() : "…"}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">Installed apps</span>
+          <span className="block text-xs text-muted">
+            {apps ? `${bytes(apps.size)} on disk · ${plural(apps.packages, "system package")} in total` : "See what each one uses, or uninstall it"}
+          </span>
+        </span>
+        <span className="flex items-center gap-1 text-muted">View all <ChevronRight size={16} /></span>
+      </button>
 
       {now && (
         <Panel title="CPU threads">

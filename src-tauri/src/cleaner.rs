@@ -337,7 +337,7 @@ impl Group {
 }
 
 /// Shorten paths in the home directory to `~/…` for display.
-fn tilde(path: &Path) -> String {
+pub fn tilde(path: &Path) -> String {
     match safety::home().ok().and_then(|h| path.strip_prefix(h).ok()) {
         Some(rel) => format!("~/{}", rel.display()),
         None => path.display().to_string(),
@@ -390,6 +390,7 @@ pub async fn scan_items(scope: Scope, state: State<'_, CleanerState>) -> Result<
     })
     .await
     .map_err(|e| format!("scan failed: {e}"))??;
+    crate::release_memory();
     let views = items.iter().map(|i| i.view.clone()).collect();
     state.scans.lock().map_err(|e| e.to_string())?.insert(scope, items);
     Ok(ScanReport { items: views, notes })
@@ -496,7 +497,7 @@ async fn execute(app: &AppHandle, item: &Item) -> Result<u64, String> {
 }
 
 /// Perform a filesystem action; returns the bytes actually freed.
-fn apply(action: Action) -> Result<u64, String> {
+pub fn apply(action: Action) -> Result<u64, String> {
     let (targets, trash) = match action {
         Action::Delete(t) => (t, false),
         Action::Trash(t) => (t, true),

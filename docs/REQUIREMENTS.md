@@ -11,7 +11,7 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | # | Requirement | Where | Status |
 | --- | --- | --- | --- |
 | P1 | Rust and Tauri v2 on native WebKitGTK | `src-tauri/` | Tested |
-| P2 | Under 50 MB of memory when idle | `lib.rs` | Open: about 161 MB, see below |
+| P2 | Under 50 MB of memory when idle | `lib.rs` | Open: about 210 MB, see below |
 | P3 | Command output streamed live to a terminal drawer | `runner.rs`, `TerminalDrawer.tsx` | Tested |
 | P4 | Runs as a normal user; `pkexec` only for root work | `privileged.rs`, `helper/` | Tested through `pkexec` with the installed helper; password prompt and AppImage fallback built |
 | P5 | Polkit policy and desktop entry | `packaging/` | Tested (both files validate) |
@@ -38,6 +38,7 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | B5 | Journal, rotated logs, crash reports, `/tmp` | `cleaner.rs`, `helper/src/sysfiles.rs` | Rotated logs and crash reports tested; journal and `/tmp` removal built |
 | B6 | Thumbnails, Trash, broken links, recent files | `cleaner.rs` | Tested |
 | B7 | Browser caches, skipped while the browser runs | `cleaner.rs`, `fsutil.rs` | Tested (Firefox cleaned, running Chrome skipped) |
+| B8 | Charts of the space by category, the largest items and the selected share | `CleanerCharts.tsx` | Tested |
 
 ## C. Docker and developer tools
 
@@ -66,7 +67,30 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | E2 | Files over 500 MB | `duplicates.rs` | Tested |
 | E3 | Move to Trash, always keeping one copy | `duplicates.rs` | Tested |
 
+## F. Installed apps
+
+| # | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| F1 | App count on the dashboard, linking to the list | `Dashboard.tsx`, `apps.rs` | Tested |
+| F2 | Disk, home folder, memory and CPU use of each app | `apps.rs`, `Apps.tsx` | Tested for APT apps; Snap and Flatpak use built |
+| F3 | Uninstall with settings, caches and data | same, `helper/` | Tested for APT apps; Snap and Flatpak built |
+| F4 | Refuse system parts, databases and running apps | `helper/src/packages.rs`, `apps.rs` | Tested |
+
 ## Idle memory (P2)
+
+Version 0.2.0 against 0.1.0, each alone in the same Debian 12 container on the Dashboard. These totals are
+not comparable with the older table below, which was measured in a different setup.
+
+| | 0.1.0 | 0.2.0 |
+| --- | --- | --- |
+| Memory (PSS) | 230 MB | 213 MB |
+| CPU, percent of one core | 3.0% | 0.8% |
+
+Turning off WebKit's JavaScript compiler saved about 20 MB. Removing gauge animations and reading sensors
+less often cut CPU use. Limiting threads and allocator arenas halved the thread count but saved almost no
+memory.
+
+### 0.1.0 against a blank window
 
 Measured on 2026-12-28 in a Debian 12 container, 30 seconds after start on the Dashboard (20 seconds
 for the blank window). Figures are proportional set size (PSS), which splits shared libraries fairly

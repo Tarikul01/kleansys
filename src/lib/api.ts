@@ -48,6 +48,24 @@ export type CleanItem = {
 /** `parts` holds positions in `CleanItem.parts`; null cleans the whole item. */
 export type CleanPick = { id: string; parts: number[] | null };
 
+export type InstalledApp = {
+  id: string;
+  name: string;
+  summary: string;
+  version: string;
+  source: "deb" | "snap" | "flatpak";
+  graphical: boolean;
+  size: number;
+  data: number;
+  locked: string | null;
+};
+export type AppUsage = { memory: number; cpu: number; processes: number };
+export type UninstallPlan = {
+  packages: { label: string; size: number }[];
+  related: { kind: string; path: string; size: number }[];
+  running: number;
+};
+
 export type ScanReport = { items: CleanItem[]; notes: string[] };
 export type CleanResult = { id: string; label: string; ok: boolean; freed: number; message: string };
 
@@ -102,6 +120,13 @@ export const api = {
 
   scan: (scope: Scope) => invoke<ScanReport>("scan_items", { scope }),
   clean: (scope: Scope, picks: CleanPick[]) => invoke<CleanResult[]>("clean_items", { scope, picks }),
+
+  appSummary: () => invoke<{ apps: number; packages: number; size: number }>("app_summary"),
+  apps: () => invoke<InstalledApp[]>("list_apps"),
+  appUsage: () => invoke<Record<string, AppUsage>>("app_usage"),
+  planUninstall: (id: string) => invoke<UninstallPlan>("plan_uninstall", { id }),
+  /** `parts` holds positions in `UninstallPlan.related`. */
+  uninstall: (id: string, parts: number[]) => invoke<{ freed: number; errors: string[] }>("uninstall_app", { id, parts }),
 
   docker: () => invoke<DockerOverview>("docker_overview"),
   removeContainers: (ids: string[]) => invoke<number>("docker_remove_containers", { ids }),

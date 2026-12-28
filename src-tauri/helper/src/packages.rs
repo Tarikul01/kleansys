@@ -170,6 +170,181 @@ pub fn disk_size(m: &std::fs::Metadata) -> u64 {
     m.blocks() * 512
 }
 
+// ------------------------------------------------------------- uninstalling
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Installed {
+    pub name: String,
+    pub version: String,
+    pub size: u64,
+    pub essential: bool,
+    pub priority: String,
+    pub summary: String,
+}
+
+pub fn installed() -> Result<Vec<Installed>, String> {
+    let out = query::text(
+        DPKG_QUERY,
+        &[
+            "-W",
+            "-f",
+            "${db:Status-Abbrev}\t${binary:Package}\t${Version}\t${Installed-Size}\t${Essential}\t${Priority}\t${binary:Summary}\n",
+        ],
+    )?;
+    Ok(parse_installed(&out))
+}
+
+fn parse_installed(out: &str) -> Vec<Installed> {
+    out.lines()
+        .filter_map(|line| {
+            let mut f = line.splitn(7, '\t');
+            if !matches!(f.next()?.trim(), "ii" | "hi") {
+                return None;
+            }
+            Some(Installed {
+                name: f.next()?.to_string(),
+                version: f.next()?.to_string(),
+                size: f.next()?.trim().parse::<u64>().unwrap_or(0) * 1024,
+                essential: f.next()?.trim() == "yes",
+                priority: f.next()?.trim().to_string(),
+                summary: f.next().unwrap_or_default().trim().to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Packages a desktop needs to start, log in, get online or update itself.
+const CORE: &[&str] = &[
+    "kleansys",
+    "sudo",
+    "apt",
+    "dpkg",
+    "snapd",
+    "bash",
+    "dbus",
+    "pkexec",
+    "policykit-1",
+    "polkitd",
+    "gdm3",
+    "lightdm",
+    "sddm",
+    "gnome-shell",
+    "gnome-session",
+    "gnome-session-bin",
+    "gnome-settings-daemon",
+    "gnome-control-center",
+    "ubuntu-session",
+    "ubuntu-minimal",
+    "ubuntu-standard",
+    "plasma-desktop",
+    "plasma-workspace",
+    "kwin-x11",
+    "kwin-wayland",
+    "cinnamon",
+    "mate-session-manager",
+    "xfce4-session",
+    "xorg",
+    "xserver-xorg",
+    "xserver-xorg-core",
+    "xwayland",
+    "network-manager",
+    "network-manager-gnome",
+    "nautilus",
+    "nemo",
+    "ibus",
+    "im-config",
+    "fcitx5",
+    "language-selector-gnome",
+    "fwupd",
+    "os-prober",
+    "wpasupplicant",
+    "netplan.io",
+    "ca-certificates",
+    "initramfs-tools",
+    "init",
+    "cryptsetup",
+    "lvm2",
+    "mokutil",
+    "efibootmgr",
+    "software-properties-gtk",
+    "update-manager",
+    "xdg-desktop-portal-gnome",
+    "xdg-desktop-portal-gtk",
+];
+const CORE_PREFIX: &[&str] = &[
+    "systemd",
+    "libpam-",
+    "grub",
+    "shim-",
+    "linux-image",
+    "linux-modules",
+    "linux-headers",
+    "linux-generic",
+    "linux-firmware",
+    "linux-base",
+    "nvidia-driver",
+    "python3",
+    "language-pack-",
+];
+
+/// Why a package may not be uninstalled here, if so.
+pub fn protection(p: &Installed) -> Option<&'static str> {
+    let name = bare(&p.name);
+    if p.essential
+        || matches!(p.priority.as_str(), "required" | "important")
+        || CORE.contains(&name)
+        || CORE_PREFIX.iter().any(|c| name.starts_with(c))
+    {
+        Some("Part of the system")
+    } else if DATA_BEARING.iter().any(|d| name.contains(d)) {
+        Some("Uninstalling can delete databases or container data")
+    } else {
+        None
+    }
+}
+
+/// Everything APT would remove with `name`, or why it must not be removed.
+pub fn removal(name: &str) -> Result<Vec<Package>, String> {
+    let all = installed()?;
+    if !all.iter().any(|p| p.name == name) {
+        return Err(format!("{name} is not installed"));
+    }
+    let sim = query::text(APT_GET, &["-s", "purge", "--", name])?;
+    check_removal(&all, name, &sim)
+}
+
+fn check_removal(all: &[Installed], name: &str, sim: &str) -> Result<Vec<Package>, String> {
+    if let Some(new) = simulated(sim, &["Inst"]).first() {
+        return Err(format!("removing {name} would install {new} instead"));
+    }
+    let mut found = Vec::new();
+    for removed in simulated(sim, &["Remv", "Purg"]) {
+        let removed = removed.trim_end_matches('*');
+        let package = all
+            .iter()
+            .find(|p| p.name == removed)
+            .or_else(|| all.iter().find(|p| bare(&p.name) == bare(removed)))
+            .ok_or_else(|| format!("APT would remove {removed}, which is not known"))?;
+        if let Some(why) = protection(package) {
+            return Err(if bare(removed) == bare(name) {
+                format!("{name} is protected: {why}")
+            } else {
+                format!("this would also remove {removed}, which is protected: {why}")
+            });
+        }
+        if !found.iter().any(|f: &Package| f.name == package.name) {
+            found.push(Package {
+                name: package.name.clone(),
+                size: package.size,
+            });
+        }
+    }
+    if !found.iter().any(|p| bare(&p.name) == bare(name)) {
+        return Err(format!("APT would not remove {name}"));
+    }
+    Ok(found)
+}
+
 // ------------------------------------------------------------------- kernels
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -351,9 +526,143 @@ fn parse_snaps(out: &str) -> Vec<SnapRevision> {
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snap {
+    pub name: String,
+    pub version: String,
+    pub revision: String,
+}
+
+/// Installed snaps that offer something to run. Bases, snapd and shared
+/// platform snaps are left out, because other snaps depend on them.
+pub fn snap_apps() -> Result<Vec<Snap>, String> {
+    if !Path::new(SNAP).exists() {
+        return Ok(vec![]);
+    }
+    let names = |dir: &str| -> Vec<String> {
+        std::fs::read_dir(dir)
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (bins, entries) = (names("/snap/bin"), names("/var/lib/snapd/desktop/applications"));
+    Ok(parse_snap_apps(&query::text(SNAP, &["list"])?)
+        .into_iter()
+        .filter(|s| {
+            bins.iter()
+                .any(|b| b == &s.name || b.starts_with(&format!("{}.", s.name)))
+                || entries.iter().any(|e| e.starts_with(&format!("{}_", s.name)))
+        })
+        .collect())
+}
+
+fn parse_snap_apps(out: &str) -> Vec<Snap> {
+    const PLATFORM: &[&str] = &["snapd", "bare", "snapd-desktop-integration", "gtk-common-themes"];
+    let safe = |s: &str| !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    out.lines()
+        .skip(1)
+        .filter_map(|line| {
+            let c: Vec<&str> = line.split_whitespace().collect();
+            let platform = c.last()?.split(',').any(|n| {
+                matches!(
+                    n,
+                    "base" | "core" | "snapd" | "kernel" | "gadget" | "os" | "disabled" | "broken"
+                )
+            });
+            (c.len() >= 6 && !platform && safe(c[0]) && safe(c[2]) && !PLATFORM.contains(&c[0])).then(|| Snap {
+                name: c[0].into(),
+                version: c[1].into(),
+                revision: c[2].into(),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn package(name: &str, priority: &str) -> Installed {
+        Installed {
+            name: name.into(),
+            priority: priority.into(),
+            size: 1024,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn installed_parsing() {
+        let out = "ii \tvlc\t3.0\t200\tno\toptional\tplayer\twith tab\nrc \told\t1\t5\tno\toptional\tx\nii \tdash\t1\t9\tyes\trequired\tshell\n";
+        let p = parse_installed(out);
+        assert_eq!(p.len(), 2);
+        assert_eq!(
+            (p[0].name.as_str(), p[0].size, p[0].essential),
+            ("vlc", 200 * 1024, false)
+        );
+        assert!(p[1].essential);
+    }
+
+    #[test]
+    fn protects_system_and_data_packages() {
+        for name in [
+            "kleansys",
+            "gnome-shell",
+            "nautilus",
+            "language-pack-en",
+            "systemd-sysv",
+            "linux-image-6.8.0-1-generic",
+            "docker-ce",
+            "postgresql-14",
+            "libc6:amd64",
+        ] {
+            let priority = if name.starts_with("libc6") {
+                "required"
+            } else {
+                "optional"
+            };
+            assert!(protection(&package(name, priority)).is_some(), "{name}");
+        }
+        for name in ["vlc", "google-chrome-stable", "gnome-calculator", "code"] {
+            assert!(protection(&package(name, "optional")).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn removal_rules() {
+        let all = [
+            package("app", "optional"),
+            package("app-plugin:amd64", "optional"),
+            package("gnome-shell", "optional"),
+        ];
+        let names =
+            |sim: &str| check_removal(&all, "app", sim).map(|v| v.into_iter().map(|p| p.name).collect::<Vec<_>>());
+        assert_eq!(
+            names("Purg app-plugin* [1]\nPurg app* [1]\n").unwrap(),
+            ["app-plugin:amd64", "app"]
+        );
+        assert!(names("Purg app [1]\nPurg gnome-shell [1]\n")
+            .unwrap_err()
+            .contains("gnome-shell"));
+        assert!(names("Purg app [1]\nInst other (2)\n").is_err());
+        assert!(names("Purg app [1]\nPurg mystery [1]\n").is_err());
+        assert!(names("").is_err());
+    }
+
+    #[test]
+    fn snap_apps_leave_out_platform_snaps() {
+        let out = "Name Version Rev Tracking Publisher Notes\n\
+                   core22 1 2 latest/stable canonical** base\n\
+                   snapd 2 3 latest/stable canonical** snapd\n\
+                   spotify 1.2 80 latest/stable spotify** -\n\
+                   snapd-desktop-integration 0.9 391 latest/stable canonical** -\n";
+        let s = parse_snap_apps(out);
+        assert_eq!(s.len(), 1);
+        assert_eq!((s[0].name.as_str(), s[0].revision.as_str()), ("spotify", "80"));
+    }
 
     fn rows(spec: &[(&str, &str)]) -> Vec<DpkgRow> {
         spec.iter()

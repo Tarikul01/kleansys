@@ -24,6 +24,7 @@ pub struct ProcessRow {
     user: String,
     /// Percent of one core, as in top.
     cpu: f32,
+    /// Memory of its own, without libraries shared with other programs.
     memory: u64,
     /// Identifies this process even if its PID is reused.
     started: u64,
@@ -67,11 +68,21 @@ pub async fn list_processes(state: State<'_, ProcessState>) -> Result<Vec<Proces
                 .map(|u| u.name().to_string())
                 .unwrap_or_default(),
             cpu: p.cpu_usage(),
-            memory: p.memory(),
+            memory: private_memory(p.pid().as_u32()).unwrap_or_else(|| p.memory()),
             started: p.start_time(),
             own: p.user_id().is_some_and(|u| **u == me),
         })
         .collect())
+}
+
+/// Resident minus shared pages, as in GNOME System Monitor. The resident size
+/// alone counts every shared library again for each process.
+pub fn private_memory(pid: u32) -> Option<u64> {
+    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+    let mut pages = statm.split(' ').skip(1).map(|n| n.trim().parse::<u64>());
+    let (resident, shared) = (pages.next()?.ok()?, pages.next()?.ok()?);
+    let page = nix::unistd::sysconf(nix::unistd::SysconfVar::PAGE_SIZE).ok()??;
+    Some(resident.saturating_sub(shared) * page as u64)
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -251,7 +262,7 @@ fn parse_entry(file: &str, text: &str) -> Option<AutostartEntry> {
 }
 
 /// Keys of the main group only; actions have groups with their own Name/Exec.
-fn desktop_keys(text: &str) -> HashMap<String, String> {
+pub fn desktop_keys(text: &str) -> HashMap<String, String> {
     text.lines()
         .map(str::trim)
         .skip_while(|l| *l != "[Desktop Entry]")

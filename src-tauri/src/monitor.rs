@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use sysinfo::{Components, CpuRefreshKind, MemoryRefreshKind, Networks, RefreshKind, System};
 use tauri::State;
 
+const SENSOR_POLL: Duration = Duration::from_secs(5);
 const GPU_POLL: Duration = Duration::from_secs(10);
 const NVIDIA_SMI: &str = "/usr/bin/nvidia-smi";
 
@@ -20,6 +21,7 @@ struct Monitor {
     sys: System,
     networks: Networks,
     components: Components,
+    sensors_read: Instant,
     last: Option<Sample>,
     nvidia: Option<(Instant, Option<f32>)>,
 }
@@ -114,6 +116,7 @@ impl Monitor {
             sys,
             networks: Networks::new_with_refreshed_list(),
             components: Components::new_with_refreshed_list(),
+            sensors_read: Instant::now(),
             last: None,
             nvidia: None,
         }
@@ -123,7 +126,11 @@ impl Monitor {
         self.sys.refresh_cpu_usage();
         self.sys.refresh_memory();
         self.networks.refresh(true);
-        self.components.refresh(false);
+        // Sensors are slow to read and temperatures change slowly.
+        if self.sensors_read.elapsed() >= SENSOR_POLL {
+            self.components.refresh(false);
+            self.sensors_read = Instant::now();
+        }
 
         let (rx, tx) = self.network_totals();
         let (read, write) = fs::read_to_string("/proc/diskstats")

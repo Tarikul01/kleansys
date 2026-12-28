@@ -75,6 +75,10 @@ pub enum PrivAction {
     RemoveSystemFiles {
         paths: Vec<PathBuf>,
     },
+    /// Empty logs that are still being written to.
+    EmptyLogs {
+        paths: Vec<PathBuf>,
+    },
     Service {
         unit: String,
         verb: ServiceVerb,
@@ -92,6 +96,7 @@ pub struct ActionResult {
 pub enum Step {
     Exec { program: &'static str, args: Vec<String> },
     Unlink(Vec<PathBuf>),
+    Empty(Vec<PathBuf>),
 }
 
 fn exec(program: &'static str, args: &[&str]) -> Step {
@@ -185,6 +190,16 @@ pub fn plan(action: &PrivAction) -> Result<Vec<Step>, String> {
                 vec![]
             } else {
                 vec![Step::Unlink(paths.clone())]
+            })
+        }
+        PrivAction::EmptyLogs { paths } => {
+            for p in paths {
+                sysfiles::validate_current_log(p)?;
+            }
+            Ok(if paths.is_empty() {
+                vec![]
+            } else {
+                vec![Step::Empty(paths.clone())]
             })
         }
         PrivAction::Service { unit, verb } => {
@@ -283,6 +298,10 @@ mod tests {
     fn rejects_unknown_actions() {
         assert!(serde_json::from_str::<PrivAction>(r#"{"action":"shell","cmd":"id"}"#).is_err());
         assert!(plan(&PrivAction::JournalVacuum { days: 0 }).is_err());
+        assert!(plan(&PrivAction::EmptyLogs {
+            paths: vec!["/var/log/syslog".into(), "/etc/shadow".into()]
+        })
+        .is_err());
         assert!(plan(&PrivAction::UninstallSnap {
             name: "snap-store".into()
         })

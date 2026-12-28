@@ -26,6 +26,7 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
   const [notes, setNotes] = useState<string[]>([]);
   const [results, setResults] = useState<CleanResult[] | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [closing, setClosing] = useState<CleanItem | null>(null);
   const { selected, toggle, replace } = useSelection();
   const { busy, error, setError, run } = useTask();
 
@@ -49,6 +50,14 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
       } finally {
         await load();
       }
+    });
+  };
+
+  const closeProgram = (item: CleanItem) => {
+    setClosing(null);
+    return run("scan", async () => {
+      await api.closeBlocking(item.id);
+      await load();
     });
   };
 
@@ -115,7 +124,7 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
             </label>
             <ul className="pb-2">
               {group.map((item) => (
-                <Row key={item.id} item={item} selected={selected} disabled={busy !== null} toggle={toggle} />
+                <Row key={item.id} item={item} selected={selected} disabled={busy !== null} toggle={toggle} onCloseProgram={setClosing} />
               ))}
             </ul>
           </Panel>
@@ -123,6 +132,13 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
       })}
 
       {notes.map((n) => <Notice key={n} kind="info">{n}</Notice>)}
+
+      {closing && (
+        <Dialog title={`Close ${closing.closable}?`} confirmLabel={`Close ${closing.closable}`} onConfirm={() => closeProgram(closing)} onClose={() => setClosing(null)}>
+          <p>All its windows close, and text you typed into a page but did not send is lost. Then KleanSys scans again.</p>
+          <p className="text-muted">Nothing is deleted yet.</p>
+        </Dialog>
+      )}
 
       {confirming && (
         <Dialog
@@ -151,11 +167,12 @@ export function CleanerPanel({ scope, intro }: { scope: Scope; intro: string }) 
   );
 }
 
-function Row({ item, selected, disabled, toggle }: {
+function Row({ item, selected, disabled, toggle, onCloseProgram }: {
   item: CleanItem;
   selected: ReadonlySet<string>;
   disabled: boolean;
   toggle: (keys: string[], on: boolean) => void;
+  onCloseProgram: (item: CleanItem) => void;
 }) {
   const [open, setOpen] = useState(false);
   const keys = keysOf(item);
@@ -179,6 +196,9 @@ function Row({ item, selected, disabled, toggle }: {
           </div>
           <p className="mt-0.5 text-xs text-muted">{item.description}</p>
           {item.blocked && <p className="mt-0.5 text-xs text-warn">Skipped: {item.blocked}</p>}
+          {item.closable && (
+            <Button small className="mt-1.5" disabled={disabled} onClick={() => onCloseProgram(item)}>Close {item.closable}</Button>
+          )}
         </div>
         <button
           type="button"

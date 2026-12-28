@@ -41,6 +41,8 @@ export type CleanItem = {
   risk: "safe" | "caution" | "danger";
   needsRoot: boolean;
   blocked: string | null;
+  /** Name of the browser that blocks the item, if KleanSys may close it. */
+  closable: string | null;
   preview: string[];
   /** Pieces that can be cleaned separately; empty when it is all or nothing. */
   parts: { label: string; detail: string; size: number }[];
@@ -127,6 +129,8 @@ export const api = {
   planUninstall: (id: string) => invoke<UninstallPlan>("plan_uninstall", { id }),
   /** `parts` holds positions in `UninstallPlan.related`. */
   uninstall: (id: string, parts: number[]) => invoke<{ freed: number; errors: string[] }>("uninstall_app", { id, parts }),
+
+  closeBlocking: (id: string) => invoke<void>("close_blocking_program", { id }),
 
   docker: () => invoke<DockerOverview>("docker_overview"),
   removeContainers: (ids: string[]) => invoke<number>("docker_remove_containers", { ids }),

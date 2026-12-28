@@ -38,6 +38,9 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | B5 | Journal, rotated logs, crash reports, `/tmp` | `cleaner.rs`, `helper/src/sysfiles.rs` | Rotated logs and crash reports tested; journal and `/tmp` removal built |
 | B6 | Thumbnails, Trash, broken links, recent files | `cleaner.rs` | Tested |
 | B7 | Browser caches, skipped while the browser runs | `cleaner.rs`, `fsutil.rs` | Tested (Firefox cleaned, running Chrome skipped) |
+| B9 | App caches in `~/.cache`, leaving out those in use | `cleaner.rs` | Tested |
+| B10 | Empty current system logs in place | `cleaner.rs`, `helper/src/sysfiles.rs` | Tested |
+| B11 | Close a running browser on request, then scan again | `fsutil.rs`, `CleanerPanel.tsx` | Tested with a stand-in process |
 | B8 | Charts of the space by category, the largest items and the selected share | `CleanerCharts.tsx` | Tested |
 
 ## C. Docker and developer tools

@@ -55,6 +55,8 @@ pub struct ItemView {
     pub risk: Risk,
     pub needs_root: bool,
     pub blocked: Option<String>,
+    /// Program that blocks the item and that KleanSys may close on request.
+    pub closable: Option<&'static str>,
     pub preview: Vec<String>,
     /// Pieces that can be cleaned separately; empty when it is all or nothing.
     pub parts: Vec<PartView>,
@@ -89,7 +91,12 @@ pub enum Action {
     Trash(Vec<Target>),
     BrokenLinks(Vec<Target>),
     TempFiles(Vec<Target>),
-    Tool { program: PathBuf, args: Vec<String> },
+    /// Caches of programs that are not known by name, so check they are unused.
+    IdleCaches(Vec<Target>),
+    Tool {
+        program: PathBuf,
+        args: Vec<String>,
+    },
     Privileged(PrivAction),
 }
 
@@ -104,9 +111,13 @@ impl Action {
             });
         }
         match self {
-            Self::Delete(t) | Self::Trash(t) | Self::BrokenLinks(t) | Self::TempFiles(t) => pick(t, keep),
+            Self::Delete(t) | Self::Trash(t) | Self::BrokenLinks(t) | Self::TempFiles(t) | Self::IdleCaches(t) => {
+                pick(t, keep)
+            }
             Self::Privileged(PrivAction::PurgeResidual { packages }) => pick(packages, keep),
-            Self::Privileged(PrivAction::RemoveSystemFiles { paths }) => pick(paths, keep),
+            Self::Privileged(PrivAction::RemoveSystemFiles { paths } | PrivAction::EmptyLogs { paths }) => {
+                pick(paths, keep)
+            }
             Self::Tool { .. } | Self::Privileged(_) => return Err("can only be cleaned as a whole".into()),
         }
         Ok(())
@@ -140,6 +151,7 @@ impl Item {
                 risk: Risk::Safe,
                 needs_root,
                 blocked: None,
+                closable: None,
                 preview: vec![],
                 parts: vec![],
             },
@@ -197,7 +209,9 @@ impl Item {
         }
         let keep: HashSet<usize> = chosen.iter().flat_map(|&i| self.members[i].iter().copied()).collect();
         self.action.retain(&keep)?;
-        if let Action::Privileged(PrivAction::RemoveSystemFiles { paths }) = &self.action {
+        if let Action::Privileged(PrivAction::RemoveSystemFiles { paths } | PrivAction::EmptyLogs { paths }) =
+            &self.action
+        {
             self.evidence = paths.clone();
         }
         self.view.size = chosen.iter().map(|&i| self.view.parts[i].size).sum();
@@ -454,6 +468,23 @@ fn select(scanned: Vec<Item>, picks: &[Pick]) -> Result<Vec<Item>, String> {
         .collect()
 }
 
+/// Close the browser that blocks a scanned item, at the user's request.
+#[tauri::command]
+pub async fn close_blocking_program(id: String, state: State<'_, CleanerState>) -> Result<(), String> {
+    let program = state
+        .scans
+        .lock()
+        .map_err(|e| e.to_string())?
+        .values()
+        .flatten()
+        .find(|i| i.view.id == id && i.view.closable.is_some())
+        .and_then(|i| i.guard)
+        .ok_or("Scan again first.")?;
+    tauri::async_runtime::spawn_blocking(move || fsutil::close(&program))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 fn finish(app: &AppHandle, item: &Item, outcome: Result<u64, String>) -> CleanResult {
     let (ok, freed, message) = match outcome {
         Ok(freed) => (true, freed, String::new()),
@@ -498,6 +529,7 @@ async fn execute(app: &AppHandle, item: &Item) -> Result<u64, String> {
 
 /// Perform a filesystem action; returns the bytes actually freed.
 pub fn apply(action: Action) -> Result<u64, String> {
+    let mut errors = Vec::new();
     let (targets, trash) = match action {
         Action::Delete(t) => (t, false),
         Action::Trash(t) => (t, true),
@@ -506,10 +538,16 @@ pub fn apply(action: Action) -> Result<u64, String> {
             let still_idle = idle_entries(Path::new("/tmp"), TMP_IDLE);
             (t.into_iter().filter(|t| still_idle.contains(&t.path)).collect(), false)
         }
+        Action::IdleCaches(t) => {
+            let open = fsutil::open_paths();
+            let (used, idle): (Vec<_>, Vec<_>) = t.into_iter().partition(|t| fsutil::in_use(&t.path, &open));
+            errors.extend(used.iter().map(|t| format!("{} is in use now", tilde(&t.path))));
+            (idle, false)
+        }
         Action::Tool { .. } | Action::Privileged(_) => return Err("not a filesystem action".into()),
     };
     let before = fsutil::measure(&paths_of(&targets)).bytes;
-    let mut errors = Vec::new();
+    let total = targets.len() + errors.len();
     for t in &targets {
         if t.path.symlink_metadata().is_err() {
             continue; // already gone
@@ -533,7 +571,7 @@ pub fn apply(action: Action) -> Result<u64, String> {
         Some(first) => Err(format!(
             "{} of {} entries could not be removed: {first}",
             errors.len(),
-            targets.len()
+            total
         )),
     }
 }
@@ -543,6 +581,7 @@ pub fn apply(action: Action) -> Result<u64, String> {
 const PACKAGES: &str = "Packages & kernels";
 const UNIVERSAL: &str = "Snap & Flatpak";
 const LOGS: &str = "Logs & temporary files";
+const APPS: &str = "Application caches";
 const PRIVACY: &str = "Privacy & browsers";
 
 fn scan_system(notes: &mut Vec<String>) -> Result<Vec<Item>, String> {
@@ -559,6 +598,7 @@ fn scan_system(notes: &mut Vec<String>) -> Result<Vec<Item>, String> {
     add("Snap", scan_snaps());
     add("Flatpak", scan_flatpak(&home));
     add("Logs", Ok(scan_logs()));
+    add("Application caches", Ok(scan_app_caches(&home, &mut extra)));
     add("Privacy", Ok(scan_privacy(&home)));
     add("Browsers", Ok(scan_browsers(&home)));
     notes.extend(extra);
@@ -823,7 +863,7 @@ fn scan_logs() -> Vec<Item> {
     system_files(
         "rotated-logs",
         "Rotated logs",
-        "Compressed old logs in /var/log. Current logs are kept.",
+        "Old logs in /var/log that were replaced by newer ones.",
         sysfiles::rotated_logs(),
     );
     system_files(
@@ -832,6 +872,27 @@ fn scan_logs() -> Vec<Item> {
         "Apport crash dumps in /var/crash.",
         sysfiles::crash_reports(),
     );
+
+    let current = sysfiles::current_logs();
+    if !current.is_empty() {
+        let paths: Vec<PathBuf> = current.iter().map(|f| f.0.clone()).collect();
+        items.push(
+            Item::new(
+                "current-logs",
+                LOGS,
+                "Current system logs",
+                Action::Privileged(PrivAction::EmptyLogs { paths: paths.clone() }),
+            )
+            .describe(
+                "Emptied, not deleted, so logging goes on. You lose the messages that help to find recent problems.",
+            )
+            .risk(Risk::Caution)
+            .sized(current.iter().map(|f| f.1).sum(), current.len())
+            .preview(paths.iter().map(|p| p.display().to_string()))
+            .part_per_entry(current.iter().map(|(p, size)| (p.display().to_string(), *size)))
+            .evidence(paths),
+        );
+    }
 
     let root = PathBuf::from("/tmp");
     let targets: Vec<Target> = idle_entries(Path::new("/tmp"), TMP_IDLE)
@@ -893,6 +954,95 @@ fn idle_entries(dir: &Path, idle: Duration) -> Vec<PathBuf> {
             })
         })
         .collect()
+}
+
+/// Parts of ~/.cache that other items cover, or that hold more than a cache.
+const OTHER_CACHES: &[&str] = &[
+    "google-chrome",
+    "chromium",
+    "mozilla",
+    "bravesoftware",
+    "microsoft-edge",
+    "thumbnails",
+    "yarn",
+    "pnpm",
+    "pip",
+    "uv",
+    "pypoetry",
+    "go-build",
+    "jetbrains",
+];
+/// Used by the running desktop, which does not expect them to disappear.
+const DESKTOP_CACHES: &[&str] = &["tracker", "tracker3", "ibus", "dconf", "at-spi", "at-spi2-core", "vim"];
+/// Not fetched again on their own, or many gigabytes to download.
+const COSTLY_CACHES: &[&str] = &[
+    "huggingface",
+    "torch",
+    "whisper",
+    "ms-playwright",
+    "ms-playwright-go",
+    "puppeteer",
+    "cypress",
+    "selenium",
+    "electron",
+    "electron-builder",
+    "bazel",
+    "nix",
+];
+
+/// Every other folder of ~/.cache, one part each.
+fn scan_app_caches(home: &Path, notes: &mut Vec<String>) -> Vec<Item> {
+    let root = home.join(".cache");
+    let open = fsutil::open_paths();
+    let (mut cheap, mut costly, mut kept) = (Vec::new(), Vec::new(), Vec::new());
+    for path in fsutil::children(&root) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let lower = name.to_lowercase();
+        let listed = |list: &[&str]| list.contains(&lower.as_str());
+        if listed(OTHER_CACHES) || path.is_symlink() || fsutil::measure(std::slice::from_ref(&path)).files == 0 {
+            continue;
+        }
+        if listed(DESKTOP_CACHES) || lower.starts_with("keyring") || fsutil::in_use(&path, &open) {
+            kept.push(name);
+            continue;
+        }
+        let list = if listed(COSTLY_CACHES) { &mut costly } else { &mut cheap };
+        list.push(Target {
+            path,
+            root: root.clone(),
+        });
+    }
+    if !kept.is_empty() {
+        notes.push(format!(
+            "App caches left out because the desktop or a running app uses them: {}.",
+            kept.join(", ")
+        ));
+    }
+    let item = |id, label, text: &str, risk, targets: Vec<Target>| {
+        let mut item = Item::delete(id, APPS, label, targets.clone())?;
+        // Parts refer to positions, which are the same in both actions.
+        item.action = Action::IdleCaches(targets);
+        Some(item.describe(text).risk(risk))
+    };
+    [
+        item(
+            "app-caches",
+            "App caches",
+            "Folders in ~/.cache. Apps create them again when needed.",
+            Risk::Safe,
+            cheap,
+        ),
+        item(
+            "app-downloads",
+            "Downloaded models and tools",
+            "Large downloads kept by developer and AI tools. You may have to install or download them again.",
+            Risk::Caution,
+            costly,
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn scan_privacy(home: &Path) -> Vec<Item> {
@@ -1055,7 +1205,7 @@ const BROWSERS: &[Browser] = &[
         program: Program {
             label: "Google Chrome",
             names: &["chrome", "google-chrome"],
-            exe: &["/google/chrome"],
+            exe: &["/google/chrome", "/app/extra/chrome"],
         },
         caches: &[".cache/google-chrome", ".var/app/com.google.Chrome/cache"],
         profiles: &[".config/google-chrome"],
@@ -1122,8 +1272,11 @@ fn scan_browsers(home: &Path) -> Vec<Item> {
                 browser_groups(home, b),
             )
             .map(|i| {
-                i.describe("Cached web content and crash reports. Logins, history, bookmarks and cookies are kept.")
-                    .guarded(b.program, &running)
+                let mut i = i
+                    .describe("Cached web content and crash reports. Logins, history, bookmarks and cookies are kept.")
+                    .guarded(b.program, &running);
+                i.view.closable = i.view.blocked.as_ref().map(|_| b.program.label);
+                i
             })
         })
         .collect()
@@ -1249,6 +1402,53 @@ mod tests {
         for kept in ["Default/Login Data", "Default/History", "Crash Reports/settings.dat"] {
             assert!(config.join(kept).exists(), "{kept}");
         }
+    }
+
+    #[test]
+    fn app_caches_leave_out_used_and_covered_ones() {
+        let home = safety::test_home().join("app-caches");
+        let cache = home.join(".cache");
+        for f in [
+            "fontconfig/a",
+            "copilot/b",
+            "busy/held",
+            "tracker3/db",
+            "ibus/x",
+            "google-chrome/Default/Cache/f",
+            "pypoetry/virtualenvs/p",
+            "huggingface/model",
+        ] {
+            write(cache.join(f), 5_000);
+        }
+        fs::create_dir_all(cache.join("empty")).unwrap();
+        fs::create_dir_all(cache.join("sock")).unwrap();
+        write(cache.join("sock/file"), 10);
+        let _socket = std::os::unix::net::UnixListener::bind(cache.join("sock/s")).unwrap();
+        let held = fs::File::open(cache.join("busy/held")).unwrap();
+
+        let mut notes = Vec::new();
+        let items = scan_app_caches(&home, &mut notes);
+        let labels = |i: usize| {
+            items[i]
+                .view
+                .preview
+                .iter()
+                .map(|p| p.rsplit('/').next().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(labels(0), ["copilot", "fontconfig"]);
+        assert_eq!((labels(1), items[1].view.risk), (vec!["huggingface"], Risk::Caution));
+        for kept in ["busy", "tracker3", "ibus", "sock"] {
+            assert!(notes[0].contains(kept), "{kept}: {notes:?}");
+        }
+
+        // In use only since the scan: refused, while the others still go.
+        let late = fs::File::open(cache.join("copilot/b")).unwrap();
+        let error = apply(items[0].action.clone()).unwrap_err();
+        assert!(error.starts_with("1 of 2") && error.contains("copilot"), "{error}");
+        assert!(cache.join("copilot/b").exists() && !cache.join("fontconfig").exists());
+        drop((held, late));
     }
 
     #[test]

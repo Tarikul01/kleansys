@@ -11,6 +11,7 @@ use tauri::AppHandle;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
 const RM: &str = "/usr/bin/rm";
+const TRUNCATE: &str = "/usr/bin/truncate";
 
 fn helper_installed() -> bool {
     std::fs::symlink_metadata(HELPER_PATH).is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0)
@@ -72,6 +73,11 @@ async fn run_direct_one(app: &AppHandle, action: PrivAction) -> Result<(), Strin
     for step in steps {
         let commands: Vec<Vec<String>> = match step {
             Step::Exec { program, args } => vec![std::iter::once(program.to_string()).chain(args).collect()],
+            Step::Empty(paths) => {
+                let mut cmd = [TRUNCATE, "--no-create", "--size=0", "--"].map(String::from).to_vec();
+                cmd.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));
+                vec![cmd]
+            }
             Step::Unlink(paths) => {
                 let mut cmd = vec![RM.to_string(), "-f".into(), "--".into()];
                 cmd.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));

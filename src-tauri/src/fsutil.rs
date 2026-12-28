@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System, UpdateKind};
 use walkdir::WalkDir;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +131,26 @@ pub struct Program {
     pub exe: &'static [&'static str],
 }
 
+impl Program {
+    /// `name` and `exe` in lowercase.
+    fn is(&self, name: &str, exe: &str) -> bool {
+        self.names.contains(&name) || self.exe.iter().any(|f| exe.contains(f))
+    }
+
+    /// By location only: Chrome and Chromium share the process name "chrome",
+    /// which is good enough to be careful, but not to decide what to close.
+    fn is_installed_at(&self, exe: &str) -> bool {
+        self.exe.iter().any(|f| exe.contains(f))
+    }
+}
+
+fn identity(p: &Process) -> (String, String) {
+    (
+        p.name().to_string_lossy().to_lowercase(),
+        p.exe().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default(),
+    )
+}
+
 pub struct Running(Vec<(String, String)>);
 
 impl Running {
@@ -143,24 +163,69 @@ impl Running {
                 .with_exe(UpdateKind::Always)
                 .without_tasks(),
         );
-        Self(
-            sys.processes()
-                .values()
-                .map(|p| {
-                    (
-                        p.name().to_string_lossy().to_lowercase(),
-                        p.exe().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default(),
-                    )
-                })
-                .collect(),
-        )
+        // A zombie has already exited and only waits for its parent to notice.
+        let alive = |p: &&Process| p.status() != ProcessStatus::Zombie;
+        Self(sys.processes().values().filter(alive).map(identity).collect())
     }
 
     pub fn is_running(&self, program: &Program) -> bool {
-        self.0
-            .iter()
-            .any(|(name, exe)| program.names.contains(&name.as_str()) || program.exe.iter().any(|f| exe.contains(f)))
+        self.0.iter().any(|(name, exe)| program.is(name, exe))
     }
+}
+
+/// Whether a program is using `path`: something in it is open, or it holds a
+/// socket or pipe. `open` comes from [`open_paths`].
+pub fn in_use(path: &Path, open: &HashSet<PathBuf>) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    open.iter().any(|o| o.starts_with(path))
+        || WalkDir::new(path)
+            .follow_links(false)
+            .into_iter()
+            .flatten()
+            .any(|e| e.file_type().is_socket() || e.file_type().is_fifo())
+}
+
+/// Ask a program of this user to exit and wait until it has.
+pub fn close(program: &Program) -> Result<(), String> {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_exe(UpdateKind::Always)
+            .with_user(UpdateKind::Always)
+            .without_tasks(),
+    );
+    let me = nix::unistd::getuid().as_raw();
+    let matching: HashSet<Pid> = sys
+        .processes()
+        .values()
+        .filter(|p| p.user_id().is_some_and(|u| **u == me) && program.is_installed_at(&identity(p).1))
+        .map(|p| p.pid())
+        .collect();
+    // Only the main process: it saves the session and stops its own helpers.
+    for pid in &matching {
+        if let Some(p) = sys
+            .process(*pid)
+            .filter(|p| !p.parent().is_some_and(|q| matching.contains(&q)))
+        {
+            p.kill_with(Signal::Term);
+        }
+    }
+    for _ in 0..50 {
+        if !Running::snapshot()
+            .0
+            .iter()
+            .any(|(_, exe)| program.is_installed_at(exe))
+        {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    Err(format!(
+        "{} did not close. Close it yourself, then scan again.",
+        program.label
+    ))
 }
 
 /// Every path held open by processes we can inspect (fds, cwd, executable).
@@ -202,6 +267,28 @@ mod tests {
         assert_eq!(measure(&[a.clone(), b.clone()]).bytes, full);
         let (each, total) = measure_groups(&[vec![a], vec![b]]);
         assert_eq!((each[0].bytes, each[1].bytes, total.bytes), (0, 0, full));
+    }
+
+    #[test]
+    fn closes_only_the_program_at_its_location() {
+        let d = tempfile::tempdir().unwrap();
+        let start = |dir: &str| {
+            let exe = d.path().join(dir).join("chrome");
+            fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            fs::copy("/bin/sleep", &exe).unwrap();
+            std::process::Command::new(exe).arg("60").spawn().unwrap()
+        };
+        let (mut target, mut other) = (start("ks-close-me"), start("ks-other"));
+        let program = Program {
+            label: "Test",
+            names: &["chrome"],
+            exe: &["/ks-close-me/"],
+        };
+        close(&program).unwrap();
+        assert!(!target.wait().unwrap().success());
+        assert!(other.try_wait().unwrap().is_none(), "same name elsewhere keeps running");
+        other.kill().unwrap();
+        other.wait().unwrap();
     }
 
     #[test]

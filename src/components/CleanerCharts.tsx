@@ -10,6 +10,7 @@ const COLORS: Record<string, string> = {
   "Snap & Flatpak": "var(--color-series-2)",
   "Logs & temporary files": "var(--color-series-3)",
   "Privacy & browsers": "var(--color-series-4)",
+  "Application caches": "var(--color-series-5)",
   JavaScript: "var(--color-series-1)",
   Python: "var(--color-series-2)",
   "Rust & Go": "var(--color-series-3)",

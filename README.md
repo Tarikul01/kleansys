@@ -9,7 +9,7 @@
 A system monitor and cleaner for Ubuntu and Debian that deletes nothing until you confirm.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
-![Version 0.2.1](https://img.shields.io/badge/version-0.2.1-2fb8a0)
+![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-2fb8a0)
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
 ![Built with Rust](https://img.shields.io/badge/Rust-333?logo=rust&logoColor=white)
@@ -33,7 +33,7 @@ your normal user and asks for your password only when an action needs it.
 ## Features
 
 - 📊 **Live dashboard:** CPU per thread, memory, swap, disks, network, disk activity and temperatures.
-- 🧹 **System cleaner:** package leftovers, old kernels and snaps, logs, crash reports, Trash and browser caches.
+- 🧹 **System cleaner:** package leftovers, old kernels and snaps, logs, crash reports, Trash, and app and browser caches.
 - 📦 **Installed apps:** see the disk, memory and CPU each app uses, and uninstall it together with its settings, caches and data.
 - 🐳 **Docker cleanup:** stopped containers, unused images, volumes, networks and build cache.
 - 🛠️ **Developer caches:** npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code and JetBrains.
@@ -168,8 +168,9 @@ never ticked for you.
 | --- | --- |
 | Browser caches | Web pages, compiled scripts, graphics cache, crash logs |
 | VS Code, JetBrains, npm, Poetry, Cargo | Each cache or log folder |
+| App caches in `~/.cache` | Each app |
 | Trash, temporary files, broken links | Each entry |
-| Rotated logs, crash reports | Each file |
+| Rotated logs, current logs, crash reports | Each file |
 | Residual package configs | Each package |
 | Old kernels and snap revisions | Each version |
 
@@ -213,7 +214,18 @@ so check the list before you confirm.
 <details>
 <summary><b>Why can't I select my browser's cache?</b></summary>
 
-The browser is running. Close it completely, then click **Scan again**.
+The browser is running, and deleting its cache underneath it can cause errors. Click **Close** next to it,
+or close it yourself and click **Scan again**.
+
+</details>
+
+<details>
+<summary><b>Why does another cleaner still find something after I cleaned?</b></summary>
+
+- **Caches fill up again.** Browsers and apps write new files as soon as you use them.
+- **Some files are left out on purpose:** caches that a running program has open, the desktop's search index
+  and input method, APT's lock file, login records and package history. The scan names the app caches it left out.
+- **You may have ticked only part of the list.** Scan again to see what is left.
 
 </details>
 
@@ -249,7 +261,7 @@ No. Package cleaning relies on APT and dpkg, and KleanSys is tested only on Ubun
 
 ## Project status
 
-KleanSys is at version 0.2.1. The main features work, but some removals, such as old kernels, snaps and
+KleanSys is at version 0.3.0. The main features work, but some removals, such as old kernels, snaps and
 Flatpak runtimes, have not yet been tested on a real system.
 [Requirements and status](docs/REQUIREMENTS.md) lists what has been tested and what has not.
 

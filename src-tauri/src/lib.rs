@@ -70,6 +70,7 @@ pub fn run() {
             monitor::metrics,
             cleaner::scan_items,
             cleaner::clean_items,
+            cleaner::close_blocking_program,
             apps::app_summary,
             apps::list_apps,
             apps::app_usage,

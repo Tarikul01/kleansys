@@ -3,6 +3,7 @@
 
 use kleansys_helper::{plan, sysfiles, ActionResult, PrivAction, Step, RESULT_PREFIX};
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 const MAX_REQUEST: u64 = 16 * 1024 * 1024;
@@ -67,25 +68,28 @@ fn run(step: &Step) -> Result<(), String> {
                 Err(format!("{program} exited with {status}"))
             }
         }
-        Step::Unlink(paths) => {
-            let mut failed = Vec::new();
-            for path in paths {
-                match sysfiles::unlink(path) {
-                    Ok(()) => println!("removed {}", path.display()),
-                    Err(e) => {
-                        eprintln!("{e}");
-                        failed.push(e);
-                    }
-                }
-            }
-            match failed.first() {
-                None => Ok(()),
-                Some(first) => Err(format!(
-                    "{} of {} files not removed ({first})",
-                    failed.len(),
-                    paths.len()
-                )),
+        Step::Unlink(paths) => each(paths, "removed", sysfiles::unlink),
+        Step::Empty(paths) => each(paths, "emptied", sysfiles::empty),
+    }
+}
+
+fn each(paths: &[PathBuf], done: &str, act: fn(&Path) -> Result<(), String>) -> Result<(), String> {
+    let mut failed = Vec::new();
+    for path in paths {
+        match act(path) {
+            Ok(()) => println!("{done} {}", path.display()),
+            Err(e) => {
+                eprintln!("{e}");
+                failed.push(e);
             }
         }
+    }
+    match failed.first() {
+        None => Ok(()),
+        Some(first) => Err(format!(
+            "{} of {} files not {done} ({first})",
+            failed.len(),
+            paths.len()
+        )),
     }
 }

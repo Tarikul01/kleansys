@@ -71,7 +71,7 @@ export type UninstallPlan = {
 export type ScanReport = { items: CleanItem[]; notes: string[] };
 export type CleanResult = { id: string; label: string; ok: boolean; freed: number; message: string };
 
-export type DockerImage = { id: string; reference: string; repository: string; tag: string; size: number; created: string };
+export type DockerImage = { id: string; reference: string; repository: string; tag: string; size: number; own: number; created: string };
 export type DockerOverview = {
   unavailable: string | null;
   usage: { kind: string; total: number; active: number; size: number; reclaimable: number }[];
@@ -137,7 +137,7 @@ export const api = {
   removeImages: (references: string[]) => invoke<number>("docker_remove_images", { references }),
   removeVolumes: (names: string[], confirmation: string) => invoke<number>("docker_remove_volumes", { names, confirmation }),
   pruneNetworks: () => invoke<string>("docker_prune_networks"),
-  pruneBuildCache: (all: boolean) => invoke<string>("docker_prune_build_cache", { all }),
+  pruneBuildCache: () => invoke<string>("docker_prune_build_cache"),
 
   processes: () => invoke<ProcessRow[]>("list_processes"),
   signal: (p: ProcessRow, signal: "term" | "kill") => invoke<void>("signal_process", { pid: p.pid, started: p.started, signal }),

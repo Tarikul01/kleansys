@@ -52,6 +52,8 @@ struct Image {
     repository: String,
     tag: String,
     size: u64,
+    /// The part of `size` that no other image shares: what removing it frees.
+    own: u64,
     created: String,
 }
 
@@ -108,6 +110,21 @@ struct RawImage {
     created_at: String,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "PascalCase", default)]
+struct RawDetails {
+    images: Vec<RawImageSize>,
+    volumes: Vec<RawVolume>,
+}
+
+#[derive(Deserialize)]
+struct RawImageSize {
+    #[serde(rename = "ID")]
+    id: String,
+    #[serde(rename = "UniqueSize", default)]
+    unique: String,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct RawVolume {
@@ -128,7 +145,7 @@ struct RawNetwork {
 fn docker() -> Result<String, String> {
     runner::find_tool("docker")
         .map(|p| p.to_string_lossy().into_owned())
-        .ok_or_else(|| "Docker is not installed.".to_string())
+        .ok_or_else(|| "Docker is not installed, so there is nothing to clean here.".to_string())
 }
 
 fn ask(bin: &str, args: &[&str]) -> Result<String, String> {
@@ -143,12 +160,12 @@ fn ask(bin: &str, args: &[&str]) -> Result<String, String> {
 fn explain(err: &str) -> String {
     let lower = err.to_lowercase();
     if lower.contains("permission denied") {
-        "Your user may not access the Docker socket. Add it to the docker group (this grants root-equivalent access) or use rootless Docker.".into()
+        "Your user account may not use Docker. Add it to the docker group (this gives it full control of the computer) or use rootless Docker.".into()
     } else if lower.contains("cannot connect")
         || lower.contains("failed to connect")
         || lower.contains("is the docker daemon running")
     {
-        "The Docker daemon is not running.".into()
+        "Docker is installed but not running. Start it, then click Refresh.".into()
     } else {
         err.lines().next().unwrap_or("Docker returned an error.").to_string()
     }
@@ -223,6 +240,18 @@ fn overview() -> Result<Overview, String> {
             })
             .collect();
 
+    // Only sizes come from here, so a failure leaves them unknown.
+    let details: RawDetails = ask(&bin, &["system", "df", "-v", "--format", "{{json .}}"])
+        .ok()
+        .and_then(|o| serde_json::from_str(o.trim()).ok())
+        .unwrap_or_default();
+    let own: HashMap<String, u64> = details.images.into_iter().map(|i| (i.id, size(&i.unique))).collect();
+    let sizes: HashMap<String, Option<u64>> = details
+        .volumes
+        .into_iter()
+        .map(|v| (v.name, parse_size(&v.size)))
+        .collect();
+
     let used = used_images(&bin)?;
     let images = |dangling: &str| -> Result<Vec<Image>, String> {
         Ok(json_rows::<RawImage>(&ask(
@@ -231,18 +260,11 @@ fn overview() -> Result<Overview, String> {
         )?)
         .into_iter()
         .filter(|i| !used.contains(&i.id))
-        .map(to_image)
+        .map(|i| to_image(i, &own))
         .collect())
     };
     let (dangling_images, unused_images) = (images("dangling=true")?, images("dangling=false")?);
 
-    let sizes: HashMap<String, Option<u64>> = ask(&bin, &["system", "df", "-v", "--format", "{{json .Volumes}}"])
-        .ok()
-        .and_then(|o| serde_json::from_str::<Vec<RawVolume>>(o.trim()).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|v| (v.name, parse_size(&v.size)))
-        .collect();
     let volumes = json_rows::<RawVolume>(&ask(
         &bin,
         &["volume", "ls", "-f", "dangling=true", "--format", "{{json .}}"],
@@ -266,7 +288,7 @@ fn overview() -> Result<Overview, String> {
     })
 }
 
-fn to_image(i: RawImage) -> Image {
+fn to_image(i: RawImage, own: &HashMap<String, u64>) -> Image {
     let tagged = i.repository != "<none>" && i.tag != "<none>";
     Image {
         reference: if tagged {
@@ -275,6 +297,7 @@ fn to_image(i: RawImage) -> Image {
             i.id.clone()
         },
         size: size(&i.size),
+        own: own.get(&i.id).copied().unwrap_or(0),
         // "2026-12-16 08:46:33 +0600 +06" -> date and minute
         created: i.created_at.chars().take(16).collect(),
         id: i.id,
@@ -382,17 +405,11 @@ pub async fn docker_prune_networks(app: AppHandle) -> Result<String, String> {
     prune(&app, &["network", "prune", "-f"]).await
 }
 
+/// `--all` matches what `docker system df` reports as reclaimable. Without it,
+/// some of that space stays and the number on screen never reaches zero.
 #[tauri::command]
-pub async fn docker_prune_build_cache(app: AppHandle, all: bool) -> Result<String, String> {
-    prune(
-        &app,
-        if all {
-            &["builder", "prune", "-f", "-a"]
-        } else {
-            &["builder", "prune", "-f"]
-        },
-    )
-    .await
+pub async fn docker_prune_build_cache(app: AppHandle) -> Result<String, String> {
+    prune(&app, &["builder", "prune", "-f", "--all"]).await
 }
 
 #[cfg(test)]

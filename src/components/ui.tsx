@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Loader2, type LucideIcon, X, XCircle } from "lucide-react";
 import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useRef } from "react";
 
 type Tone = "primary" | "plain" | "danger";
@@ -64,6 +64,20 @@ export function Panel({ title, detail, actions, children, className = "" }: {
   );
 }
 
+/** One headline number. */
+export function Stat({ icon: Icon, label, value, detail }: { icon: LucideIcon; label: string; value: string; detail: string }) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg bg-panel px-4 py-3.5">
+      <span className="rounded-md bg-raised p-2 text-accent"><Icon size={18} /></span>
+      <div className="min-w-0">
+        <div className="text-xs text-muted">{label}</div>
+        <div className="text-2xl leading-8 font-medium tabular-nums">{value}</div>
+        <div className="text-xs text-muted">{detail}</div>
+      </div>
+    </div>
+  );
+}
+
 const NOTICES = {
   info: { icon: Info, color: "text-muted" },
   good: { icon: CheckCircle2, color: "text-accent" },
@@ -73,8 +87,14 @@ const NOTICES = {
 
 export function Notice({ kind, children, onClose }: { kind: keyof typeof NOTICES; children: ReactNode; onClose?: () => void }) {
   const { icon: Icon, color } = NOTICES[kind];
+  const ref = useRef<HTMLDivElement>(null);
+  const outcome = onClose !== undefined;
+  // The result of an action shows at the top; bring it to someone who acted further down.
+  useEffect(() => {
+    if (outcome) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [outcome]);
   return (
-    <div role={kind === "bad" ? "alert" : "status"} className="flex items-start gap-3 rounded-lg bg-panel px-4 py-3">
+    <div ref={ref} role={kind === "bad" ? "alert" : "status"} className="flex scroll-mt-6 items-start gap-3 rounded-lg bg-panel px-4 py-3">
       <Icon size={17} className={`mt-0.5 shrink-0 ${color}`} />
       <div className="min-w-0 flex-1 break-words select-text">{children}</div>
       {onClose && (

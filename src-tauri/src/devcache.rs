@@ -49,7 +49,7 @@ const CACHES: &[Cache] = &[
         id: "yarn",
         category: JS,
         label: "Yarn classic cache",
-        description: "Packages downloaded by Yarn 1.",
+        description: "Packages downloaded by Yarn 1. Downloaded again when needed.",
         dirs: &[".cache/yarn"],
         risk: Risk::Safe,
         program: None,
@@ -67,7 +67,7 @@ const CACHES: &[Cache] = &[
         id: "pnpm-meta",
         category: JS,
         label: "pnpm metadata cache",
-        description: "Registry metadata and pnpm dlx downloads.",
+        description: "Package lists and one-time downloads. Downloaded again when needed.",
         dirs: &[".cache/pnpm"],
         risk: Risk::Safe,
         program: None,
@@ -76,7 +76,7 @@ const CACHES: &[Cache] = &[
         id: "pip",
         category: PYTHON,
         label: "pip cache",
-        description: "Downloaded and locally built wheels.",
+        description: "Downloaded and built Python packages. Downloaded or built again when needed.",
         dirs: &[".cache/pip"],
         risk: Risk::Safe,
         program: Some(Program {
@@ -89,7 +89,7 @@ const CACHES: &[Cache] = &[
         id: "uv",
         category: PYTHON,
         label: "uv cache",
-        description: "Wheels and tool environments. Files still hardlinked into a virtualenv are not counted.",
+        description: "Downloaded Python packages and tools. Files your projects still share with it are not counted.",
         dirs: &[".cache/uv"],
         risk: Risk::Safe,
         program: Some(Program {
@@ -102,7 +102,7 @@ const CACHES: &[Cache] = &[
         id: "poetry",
         category: PYTHON,
         label: "Poetry cache",
-        description: "Downloaded packages. Virtualenvs managed by Poetry are kept.",
+        description: "Downloaded Python packages. The environments of your projects are kept.",
         dirs: &[".cache/pypoetry/cache", ".cache/pypoetry/artifacts"],
         risk: Risk::Safe,
         program: None,
@@ -111,7 +111,7 @@ const CACHES: &[Cache] = &[
         id: "cargo-registry",
         category: NATIVE,
         label: "Cargo registry cache",
-        description: "Downloaded .crate archives and their unpacked sources.",
+        description: "Downloaded Rust packages. Downloaded again at the next build.",
         dirs: &[".cargo/registry/cache", ".cargo/registry/src"],
         risk: Risk::Safe,
         program: Some(CARGO),
@@ -260,13 +260,13 @@ fn pnpm_store(home: &Path) -> Option<Item> {
         Item::new(
             "pnpm-store",
             JS,
-            "pnpm store: unreferenced packages",
+            "pnpm packages no project uses",
             Action::Tool {
                 program: pnpm,
                 args: vec!["store".into(), "prune".into()],
             },
         )
-        .describe("Packages no project uses any more (pnpm store prune).")
+        .describe("Left behind by projects you updated or deleted. Runs pnpm store prune.")
         .sized(bytes, count)
         .estimated()
         .preview([store.display().to_string()])

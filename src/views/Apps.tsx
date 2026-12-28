@@ -1,6 +1,7 @@
-import { ArrowDown, ArrowUp, Lock, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, AppWindow, FolderHeart, HardDrive, Lock, MemoryStick, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Check, Dialog, Empty, Notice, Page, Panel, SearchBox, Tabs, Tag } from "../components/ui";
+import { Donut } from "../components/Donut";
+import { Button, Check, Dialog, Empty, Notice, Page, Panel, SearchBox, Stat, Tabs, Tag } from "../components/ui";
 import { api, type AppUsage, type InstalledApp, type UninstallPlan } from "../lib/api";
 import { bytes, memory, plural, sum } from "../lib/format";
 import { usePolling, useSelection, useTask } from "../lib/hooks";
@@ -96,13 +97,25 @@ export function Apps({ active }: { active: boolean }) {
         </Notice>
       )}
 
-      {largest.length > 0 && <Largest apps={largest} />}
+      {apps && (
+        <>
+          <Overview apps={apps} usage={usage} />
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Panel title="What takes the space">
+              <Donut label="Space used by software" caption="in total" segments={breakdown(apps)} />
+            </Panel>
+            {largest.length > 0 && <Largest apps={largest} />}
+          </div>
+        </>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs tabs={KINDS.map((k) => ({ id: k.id, label: `${k.label}${apps ? ` (${apps.filter((a) => a.kind === k.id).length})` : ""}` }))} value={kind} onChange={setKind} />
         <div className="flex items-center gap-2">
           <SearchBox value={query} onChange={setQuery} placeholder="Search apps" />
-          <Button onClick={() => run("load", load)} busy={busy === "load"} disabled={busy !== null}>Refresh</Button>
+          <Button onClick={() => run("load", load)} busy={busy === "load"} disabled={busy !== null}>
+            {busy !== "load" && <RefreshCw size={14} />} Refresh
+          </Button>
         </div>
       </div>
 
@@ -145,7 +158,7 @@ export function Apps({ active }: { active: boolean }) {
                       <span className="inline-flex text-muted" title={a.locked}><Lock size={14} aria-label={a.locked} /></span>
                     ) : (
                       <Button small className="text-danger!" busy={busy === a.id} disabled={busy !== null} aria-label={`Uninstall ${a.name}`} onClick={() => ask(a)}>
-                        Uninstall
+                        {busy !== a.id && <Trash2 size={13} />} Uninstall
                       </Button>
                     )}
                   </td>
@@ -161,6 +174,31 @@ export function Apps({ active }: { active: boolean }) {
     </Page>
   );
 }
+
+/** The headline numbers for apps the user can manage. */
+function Overview({ apps, usage }: { apps: InstalledApp[]; usage: Record<string, AppUsage> }) {
+  const own = apps.filter((a) => a.kind === "app");
+  const running = own.flatMap((a) => usage[a.id] ?? []).filter((u) => u.processes > 0);
+  const data = sum(own, (a) => a.data);
+  return (
+    <div className="grid grid-cols-2 gap-5 lg:grid-cols-4">
+      <Stat icon={AppWindow} label="Installed apps" value={own.length.toLocaleString()} detail={`${running.length} running now`} />
+      <Stat icon={HardDrive} label="Space they use" value={bytes(sum(own, (a) => a.size) + data)} detail="Apps and their files" />
+      <Stat icon={FolderHeart} label="Your files in apps" value={bytes(data)} detail="Settings, caches and data" />
+      <Stat icon={MemoryStick} label="Memory in use" value={memory(sum(running, (u) => u.memory))} detail="By running apps" />
+    </div>
+  );
+}
+
+const breakdown = (apps: InstalledApp[]) => {
+  const size = (kind: Kind) => sum(apps.filter((a) => a.kind === kind), (a) => a.size);
+  return [
+    { name: "Installed apps", size: size("app"), color: "var(--color-series-1)" },
+    { name: "Your files in apps", size: sum(apps, (a) => a.data), color: "var(--color-series-2)", note: "Settings, caches and data" },
+    { name: "System apps", size: size("system"), color: "var(--color-series-3)", note: "Needed by your desktop" },
+    { name: "Command-line packages", size: size("command"), color: "var(--color-series-4)" },
+  ];
+};
 
 /** Disk space of the largest apps: the app itself and its files at home. */
 function Largest({ apps }: { apps: InstalledApp[] }) {
@@ -182,7 +220,7 @@ function Largest({ apps }: { apps: InstalledApp[] }) {
       <ul className="flex flex-col gap-2 px-4 pb-4 text-xs">
         {apps.map((a) => (
           <li key={a.id} className="flex items-center gap-3" title={`${a.name}: app ${bytes(a.size)}, your files ${bytes(a.data)}`}>
-            <span className="w-40 shrink-0 truncate">{a.name}</span>
+            <span className="w-32 shrink-0 truncate">{a.name}</span>
             <span className="flex h-2.5 min-w-0 flex-1 gap-0.5">
               {parts.map((p) => a[p.key] > 0 && <span key={p.key} className="min-w-0.5 last:rounded-r" style={{ width: `${(a[p.key] / top) * 100}%`, background: p.color }} />)}
             </span>

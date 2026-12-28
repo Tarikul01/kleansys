@@ -47,10 +47,12 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 
 | # | Requirement | Where | Status |
 | --- | --- | --- | --- |
-| C1 | Storage breakdown | `docker.rs`, `Developer.tsx` | Tested |
+| C1 | Storage chart, with the share that is safe to free | `docker.rs`, `Developer.tsx` | Tested |
 | C2 | Stopped containers: remove selected or all | same | Tested |
-| C3 | Dangling and unused tagged images listed separately | same | In-use matching tested; removal built |
-| C4 | Unused networks and build cache | same | Listing tested; pruning built |
+| C3 | Dangling and unused tagged images listed separately | same | Tested |
+| C4 | Unused networks and build cache | same | Tested |
+| C4a | One button that removes only build cache and dangling images | `Developer.tsx` | Tested |
+| C4b | Plain names, a risk label and the effect of removal for every section | same | Tested |
 | C5 | Dangling volumes behind a red confirmation | same | Tested |
 | C6 | npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code, JetBrains caches | `devcache.rs` | Tested (npm end to end) |
 
@@ -75,6 +77,7 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | # | Requirement | Where | Status |
 | --- | --- | --- | --- |
 | F1 | App count on the dashboard, linking to the list | `Dashboard.tsx`, `apps.rs` | Tested |
+| F1a | Totals and charts of the space and memory apps use | `Apps.tsx` | Tested |
 | F2 | Disk, home folder, memory and CPU use of each app | `apps.rs`, `Apps.tsx` | Tested for APT apps; Snap and Flatpak use built |
 | F3 | Uninstall with settings, caches and data | same, `helper/` | Tested for APT apps; Snap and Flatpak built |
 | F4 | Refuse system parts, databases and running apps | `helper/src/packages.rs`, `apps.rs` | Tested |

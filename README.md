@@ -9,15 +9,15 @@
 A system monitor and cleaner for Ubuntu and Debian that deletes nothing until you confirm.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
-![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-2fb8a0)
+![Version 0.4.0](https://img.shields.io/badge/version-0.4.0-2fb8a0)
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
 ![Built with Rust](https://img.shields.io/badge/Rust-333?logo=rust&logoColor=white)
 ![Built with Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
 
-[Installation](#installation) · [Usage](#usage) · [Safety](#safety) · [FAQ](#faq) · [Contributing](#contributing)
+[Installation](#installation) · [User guide](#user-guide) · [Safety](#safety) · [FAQ](#faq) · [Contributing](#contributing)
 
-<img src="docs/images/cleaner.png" width="850" alt="System cleaner with only the compiled scripts and crash logs of Brave selected">
+<img src="docs/images/dashboard.png" width="850" alt="KleanSys dashboard with CPU, memory, swap and disk gauges">
 
 </div>
 
@@ -35,36 +35,11 @@ your normal user and asks for your password only when an action needs it.
 - 📊 **Live dashboard:** CPU per thread, memory, swap, disks, network, disk activity and temperatures.
 - 🧹 **System cleaner:** package leftovers, old kernels and snaps, logs, crash reports, Trash, and app and browser caches.
 - 📦 **Installed apps:** see the disk, memory and CPU each app uses, and uninstall it together with its settings, caches and data.
-- 🐳 **Docker cleanup:** stopped containers, unused images, volumes, networks and build cache.
+- 🐳 **Docker cleanup:** one button for what is safe to remove, and a plain explanation of everything else.
 - 🛠️ **Developer caches:** npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code and JetBrains.
 - ⚙️ **Processes and services:** end processes, control systemd services and choose what starts at login.
 - 🔍 **Duplicate finder:** exact copies and files over 500 MB, moved to Trash.
 - 💻 **Nothing hidden:** a terminal drawer shows the output of cleanup commands as they run.
-
-<details>
-<summary><b>More screenshots</b></summary>
-
-**Dashboard**
-
-<img src="docs/images/dashboard.png" width="850" alt="Dashboard with CPU, memory, swap and disk gauges">
-
-**Cleaner overview**
-
-<img src="docs/images/cleaner-charts.png" width="850" alt="System cleaner charts of space by category, largest items and the selected share">
-
-**Installed apps**
-
-<img src="docs/images/apps.png" width="850" alt="Installed apps with disk, memory and CPU use and uninstall buttons">
-
-**Developer caches**
-
-<img src="docs/images/developer.png" width="850" alt="Developer caches view listing npm and VS Code">
-
-**Duplicate files**
-
-<img src="docs/images/duplicates.png" width="850" alt="Duplicate files view with three identical files">
-
-</details>
 
 ## Installation
 
@@ -154,15 +129,51 @@ The packages are written to `src-tauri/target/release/bundle/`.
 sudo apt remove kleansys
 ```
 
-## Usage
+## User guide
 
-1. Open **System cleaner** and click **Scan**. Scanning changes nothing.
-2. Tick a whole section, a single item, or open **parts** to choose inside an item.
+One section per screen, in the order of the menu on the left.
+
+| I want to… | Open |
+| --- | --- |
+| See why my computer is slow or hot | [Dashboard](#1-dashboard) |
+| Free disk space | [System cleaner](#2-system-cleaner) |
+| Remove an app and everything it saved | [Installed apps](#3-installed-apps) |
+| Shrink Docker | [Docker](#4-docker) |
+| Clear npm, pip, Cargo or VS Code caches | [Developer caches](#5-developer-caches) |
+| Stop a frozen app, or speed up login | [Processes and services](#6-processes-and-services) |
+| Find copies of the same photo or video | [Duplicate files](#7-duplicate-files) |
+
+### 1. Dashboard
+
+<img src="docs/images/dashboard.png" width="850" alt="Dashboard with gauges, the installed apps card, CPU threads and network and disk charts">
+
+**Use it when** the computer feels slow, hot or full, and you want to know why.
+
+- The gauges show how much of the processor, memory, swap and disk is in use. They turn amber, then red,
+  when one is nearly full.
+- Click **Installed apps** to see what each app takes.
+- Scroll down for network and disk activity, temperatures and details about your system.
+
+### 2. System cleaner
+
+<img src="docs/images/cleaner-charts.png" width="850" alt="System cleaner charts of space by category, largest items and the selected share">
+
+**Use it when** the disk is filling up.
+
+1. Click **Scan**. Scanning changes nothing.
+2. Click **Select recommended** to tick only low-risk items, or tick items yourself.
 3. Click **Clean selected**, check the list and confirm.
 
-**Select recommended** ticks only low-risk items: caches that are rebuilt or downloaded again, superseded
-snap revisions, old logs and crash reports. Items marked **Review first** or **May hold personal data** are
-never ticked for you.
+Recommended items are caches that are rebuilt or downloaded again, superseded snap revisions, old logs and
+crash reports. Items marked **Review first** or **May hold personal data** are never ticked for you.
+
+To clean only part of an item, open its **parts**. Here only the compiled scripts and crash logs of
+Brave are selected:
+
+<img src="docs/images/cleaner.png" width="850" alt="System cleaner with only the compiled scripts and crash logs of Brave selected">
+
+<details>
+<summary><b>What you can choose separately</b></summary>
 
 | Item | What you can choose separately |
 | --- | --- |
@@ -178,10 +189,16 @@ A few items are all or nothing, because one command removes them or their files 
 the APT cache, orphaned packages, the systemd journal, unused Flatpak runtimes, the pnpm store, and the
 uv and Go build caches.
 
-### Uninstall an app completely
+</details>
 
-1. Open **Installed apps**, or click the app count on the dashboard.
-2. Click **Uninstall** next to the app. Close the app first if it is running.
+### 3. Installed apps
+
+<img src="docs/images/apps.png" width="850" alt="Installed apps with totals, a chart of what takes the space, and uninstall buttons">
+
+**Use it when** you want to know which apps take the most space or memory, or to remove one completely.
+
+1. Find the app. Click a column heading to sort, or search by name.
+2. Click **Uninstall** next to it. Close the app first if it is running.
 3. Check what goes: the app, packages that depend on it, and its files in your home folder. Untick any
    files you want to keep.
 4. Confirm. Ticked files are deleted permanently, including saved logins and history.
@@ -190,6 +207,61 @@ It covers APT, Snap and Flatpak apps. Files are matched by the app's own name, s
 under a different name may leave something behind. System apps that your desktop needs, such as
 Settings, Files and System Monitor, are listed separately and cannot be uninstalled. Databases and container
 engines are locked too.
+
+### 4. Docker
+
+<img src="docs/images/docker.png" width="850" alt="Docker screen with a chart of the space used, the space that is safe to free, and a clean-up button">
+
+**Use it when** you build or run Docker containers. Docker keeps old files and rarely deletes them by itself.
+
+Click **Free up** to remove what is safe: temporary build files and old image leftovers. To go further, tick
+items in the sections below it.
+
+| Section | Docker's name | Risk | What happens if you remove it |
+| --- | --- | --- | --- |
+| Temporary build files | Build cache | Safe | The next build takes longer and downloads its packages again |
+| Old image leftovers | Dangling images | Safe | Nothing. The newer version stays |
+| Stopped containers | Exited containers | Check first | You cannot start them again, and files saved only inside them are lost |
+| Images not in use | Unused images | Check first | Docker downloads them again. Images you built must be built again |
+| Networks not in use | Unused networks | Check first | Docker Compose creates its networks again. Ones you made by hand must be made again |
+| App data not in use | Dangling volumes | Deletes data | The data, often a database, is gone for good |
+
+**Does it affect anything else?** No. It changes only Docker. Your personal files, other apps and Ubuntu are not
+touched, and running containers are never removed.
+
+### 5. Developer caches
+
+<img src="docs/images/developer.png" width="850" alt="Developer caches with charts and the npm and VS Code caches">
+
+**Use it when** you write code. This is the second tab of **Docker & dev tools**.
+
+It works like the system cleaner: scan, tick, clean. The tools download or build these files again when they
+need them, so the next install or build takes longer. Your projects are not touched.
+
+### 6. Processes and services
+
+<img src="docs/images/processes.png" width="850" alt="Process list with CPU and memory use and buttons to end or kill a process">
+
+**Use it when** an app is frozen or uses too much memory.
+
+- **Processes:** click **End** first, which lets the app save its work. Use **Kill** only if it does not respond.
+- **System services:** start or stop background services, and choose which start at boot. Leave a service alone
+  if you do not know what it does.
+- **Startup apps:** switch off apps you do not need when you log in.
+
+<img src="docs/images/startup.png" width="850" alt="Startup apps with a switch for each app">
+
+### 7. Duplicate files
+
+<img src="docs/images/duplicates.png" width="850" alt="Duplicate files view with three identical files">
+
+**Use it when** you have several copies of the same photos, videos or downloads.
+
+1. Click **Add folder** to choose where to look, then **Find files**.
+2. Tick the copies to remove, or click **Select all but oldest**. One copy always stays.
+3. Click **Move to Trash**. Empty the Trash to free the space.
+
+The **Large files** tab lists files over 500 MB.
 
 ## Safety
 
@@ -261,7 +333,7 @@ No. Package cleaning relies on APT and dpkg, and KleanSys is tested only on Ubun
 
 ## Project status
 
-KleanSys is at version 0.3.0. The main features work, but some removals, such as old kernels, snaps and
+KleanSys is at version 0.4.0. The main features work, but some removals, such as old kernels, snaps and
 Flatpak runtimes, have not yet been tested on a real system.
 [Requirements and status](docs/REQUIREMENTS.md) lists what has been tested and what has not.
 

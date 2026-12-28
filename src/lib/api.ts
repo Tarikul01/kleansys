@@ -1,0 +1,120 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Capacity = { used: number; total: number };
+
+export type Metrics = {
+  cpuTotal: number;
+  cpuCores: number[];
+  memory: Capacity;
+  swap: Capacity;
+  disks: (Capacity & { label: string })[];
+  netDown: number;
+  netUp: number;
+  diskRead: number;
+  diskWrite: number;
+  cpuTemp: number | null;
+  gpuTemp: number | null;
+  uptime: number;
+  load: [number, number, number];
+};
+
+export type SystemInfo = {
+  distro: string;
+  kernel: string;
+  hostname: string;
+  cpuModel: string;
+  cores: number;
+  arch: string;
+  memory: number;
+};
+
+export type Scope = "system" | "developer";
+
+export type CleanItem = {
+  id: string;
+  category: string;
+  label: string;
+  description: string;
+  size: number;
+  count: number;
+  estimated: boolean;
+  risk: "safe" | "caution" | "danger";
+  needsRoot: boolean;
+  blocked: string | null;
+  preview: string[];
+};
+
+export type ScanReport = { items: CleanItem[]; notes: string[] };
+export type CleanResult = { id: string; label: string; ok: boolean; freed: number; message: string };
+
+export type DockerImage = { id: string; reference: string; repository: string; tag: string; size: number; created: string };
+export type DockerOverview = {
+  unavailable: string | null;
+  usage: { kind: string; total: number; active: number; size: number; reclaimable: number }[];
+  containers: { id: string; name: string; image: string; status: string; size: number }[];
+  danglingImages: DockerImage[];
+  unusedImages: DockerImage[];
+  volumes: { name: string; project: string | null; size: number | null }[];
+  networks: { name: string; driver: string }[];
+};
+
+export type ProcessRow = {
+  pid: number;
+  name: string;
+  command: string;
+  user: string;
+  cpu: number;
+  memory: number;
+  started: number;
+  own: boolean;
+};
+
+export type ServiceVerb = "start" | "stop" | "enable" | "disable";
+export type ServiceRow = {
+  unit: string;
+  description: string;
+  active: string;
+  sub: string;
+  startup: string;
+  protected: boolean;
+};
+
+export type AutostartEntry = { file: string; name: string; comment: string; exec: string; enabled: boolean };
+
+export type FoundFile = { path: string; size: number; modified: number };
+export type DuplicateReport = {
+  groups: { hash: string; size: number; files: FoundFile[] }[];
+  large: FoundFile[];
+  scanned: number;
+  unreadable: number;
+  cancelled: boolean;
+};
+export type DuplicateProgress = { phase: string; done: number; total: number };
+export type TrashReport = { trashed: string[]; errors: string[] };
+
+export const api = {
+  systemInfo: () => invoke<SystemInfo>("system_info"),
+  metrics: () => invoke<Metrics>("metrics"),
+
+  scan: (scope: Scope) => invoke<ScanReport>("scan_items", { scope }),
+  clean: (scope: Scope, ids: string[]) => invoke<CleanResult[]>("clean_items", { scope, ids }),
+
+  docker: () => invoke<DockerOverview>("docker_overview"),
+  removeContainers: (ids: string[]) => invoke<number>("docker_remove_containers", { ids }),
+  removeImages: (references: string[]) => invoke<number>("docker_remove_images", { references }),
+  removeVolumes: (names: string[], confirmation: string) => invoke<number>("docker_remove_volumes", { names, confirmation }),
+  pruneNetworks: () => invoke<string>("docker_prune_networks"),
+  pruneBuildCache: (all: boolean) => invoke<string>("docker_prune_build_cache", { all }),
+
+  processes: () => invoke<ProcessRow[]>("list_processes"),
+  signal: (p: ProcessRow, signal: "term" | "kill") => invoke<void>("signal_process", { pid: p.pid, started: p.started, signal }),
+  services: () => invoke<ServiceRow[]>("list_services"),
+  controlService: (unit: string, verb: ServiceVerb) => invoke<void>("control_service", { unit, verb }),
+  autostart: () => invoke<AutostartEntry[]>("list_autostart"),
+  setAutostart: (file: string, enabled: boolean) => invoke<void>("set_autostart", { file, enabled }),
+
+  defaultScanDirs: () => invoke<string[]>("default_scan_dirs"),
+  findDuplicates: (dirs: string[], includeManaged: boolean) => invoke<DuplicateReport>("find_duplicates", { dirs, includeManaged }),
+  cancelDuplicates: () => invoke<void>("cancel_duplicate_scan"),
+  trash: (paths: string[]) => invoke<TrashReport>("trash_files", { paths }),
+};

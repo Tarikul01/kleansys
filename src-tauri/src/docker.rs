@@ -1,0 +1,428 @@
+//! Docker inspection and cleanup through the docker CLI, which already honours
+//! contexts, rootless sockets and DOCKER_HOST.
+
+use crate::runner;
+use kleansys_helper::query;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+use tauri::AppHandle;
+
+/// The UI must send this exact phrase to delete volumes.
+const VOLUME_CONFIRMATION: &str = "DELETE";
+const QUERY_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    /// Why Docker cannot be used; everything else is empty when set.
+    unavailable: Option<String>,
+    usage: Vec<UsageRow>,
+    containers: Vec<Container>,
+    dangling_images: Vec<Image>,
+    unused_images: Vec<Image>,
+    volumes: Vec<Volume>,
+    networks: Vec<Network>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UsageRow {
+    kind: String,
+    total: u64,
+    active: u64,
+    size: u64,
+    reclaimable: u64,
+}
+
+#[derive(Serialize)]
+struct Container {
+    id: String,
+    name: String,
+    image: String,
+    status: String,
+    size: u64,
+}
+
+#[derive(Serialize, Clone)]
+struct Image {
+    id: String,
+    /// What to pass back for removal: `repo:tag`, or the id when untagged.
+    reference: String,
+    repository: String,
+    tag: String,
+    size: u64,
+    created: String,
+}
+
+#[derive(Serialize)]
+struct Volume {
+    name: String,
+    project: Option<String>,
+    size: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct Network {
+    name: String,
+    driver: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RawUsage {
+    r#type: String,
+    total_count: String,
+    active: String,
+    size: String,
+    reclaimable: String,
+}
+
+#[derive(Deserialize)]
+struct RawContainer {
+    #[serde(rename = "ID")]
+    id: String,
+    #[serde(rename = "Names")]
+    names: String,
+    #[serde(rename = "Image")]
+    image: String,
+    #[serde(rename = "Status")]
+    status: String,
+    #[serde(rename = "State", default)]
+    state: String,
+    #[serde(rename = "Size", default)]
+    size: String,
+}
+
+#[derive(Deserialize)]
+struct RawImage {
+    #[serde(rename = "ID")]
+    id: String,
+    #[serde(rename = "Repository")]
+    repository: String,
+    #[serde(rename = "Tag")]
+    tag: String,
+    #[serde(rename = "Size")]
+    size: String,
+    #[serde(rename = "CreatedAt")]
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RawVolume {
+    name: String,
+    #[serde(default)]
+    labels: String,
+    #[serde(default)]
+    size: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RawNetwork {
+    name: String,
+    driver: String,
+}
+
+fn docker() -> Result<String, String> {
+    runner::find_tool("docker")
+        .map(|p| p.to_string_lossy().into_owned())
+        .ok_or_else(|| "Docker is not installed.".to_string())
+}
+
+fn ask(bin: &str, args: &[&str]) -> Result<String, String> {
+    let out = query::run(bin, args, QUERY_TIMEOUT)?;
+    if out.success {
+        Ok(out.stdout)
+    } else {
+        Err(explain(out.stderr.trim()))
+    }
+}
+
+fn explain(err: &str) -> String {
+    let lower = err.to_lowercase();
+    if lower.contains("permission denied") {
+        "Your user may not access the Docker socket. Add it to the docker group (this grants root-equivalent access) or use rootless Docker.".into()
+    } else if lower.contains("cannot connect")
+        || lower.contains("failed to connect")
+        || lower.contains("is the docker daemon running")
+    {
+        "The Docker daemon is not running.".into()
+    } else {
+        err.lines().next().unwrap_or("Docker returned an error.").to_string()
+    }
+}
+
+fn json_rows<T: DeserializeOwned>(out: &str) -> Vec<T> {
+    out.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+/// `1.5GB`, `20.5kB (virtual 303MB)`, `2.3GB (73%)` -> bytes.
+pub fn parse_size(text: &str) -> Option<u64> {
+    let text = text.split('(').next()?.trim().replace(['\u{a0}', '\u{202f}', ' '], "");
+    let split = text.find(|c: char| !(c.is_ascii_digit() || c == '.'))?;
+    let value: f64 = text[..split].parse().ok()?;
+    let factor = match &text[split..] {
+        "B" | "bytes" => 1.0,
+        "kB" | "KB" => 1e3,
+        "MB" => 1e6,
+        "GB" => 1e9,
+        "TB" => 1e12,
+        "KiB" => 1024.0,
+        "MiB" => 1024f64.powi(2),
+        "GiB" => 1024f64.powi(3),
+        _ => return None,
+    };
+    Some((value * factor).round() as u64)
+}
+
+fn size(text: &str) -> u64 {
+    parse_size(text).unwrap_or(0)
+}
+
+#[tauri::command]
+pub async fn docker_overview() -> Result<Overview, String> {
+    tauri::async_runtime::spawn_blocking(|| match overview() {
+        Ok(o) => o,
+        Err(e) => Overview {
+            unavailable: Some(e),
+            ..Default::default()
+        },
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn overview() -> Result<Overview, String> {
+    let bin = docker()?;
+    // Fails fast with a clear reason when the daemon is unreachable.
+    ask(&bin, &["version", "--format", "{{.Server.Version}}"])?;
+
+    let usage = json_rows::<RawUsage>(&ask(&bin, &["system", "df", "--format", "{{json .}}"])?)
+        .into_iter()
+        .map(|r| UsageRow {
+            total: r.total_count.parse().unwrap_or(0),
+            active: r.active.parse().unwrap_or(0),
+            size: size(&r.size),
+            reclaimable: size(&r.reclaimable),
+            kind: r.r#type,
+        })
+        .collect();
+
+    let containers =
+        json_rows::<RawContainer>(&ask(&bin, &["ps", "-a", "-s", "--no-trunc", "--format", "{{json .}}"])?)
+            .into_iter()
+            .filter(|c| matches!(c.state.as_str(), "exited" | "created" | "dead"))
+            .map(|c| Container {
+                id: c.id,
+                name: c.names,
+                image: c.image,
+                status: c.status,
+                size: size(&c.size),
+            })
+            .collect();
+
+    let used = used_images(&bin)?;
+    let images = |dangling: &str| -> Result<Vec<Image>, String> {
+        Ok(json_rows::<RawImage>(&ask(
+            &bin,
+            &["images", "--no-trunc", "--filter", dangling, "--format", "{{json .}}"],
+        )?)
+        .into_iter()
+        .filter(|i| !used.contains(&i.id))
+        .map(to_image)
+        .collect())
+    };
+    let (dangling_images, unused_images) = (images("dangling=true")?, images("dangling=false")?);
+
+    let sizes: HashMap<String, Option<u64>> = ask(&bin, &["system", "df", "-v", "--format", "{{json .Volumes}}"])
+        .ok()
+        .and_then(|o| serde_json::from_str::<Vec<RawVolume>>(o.trim()).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|v| (v.name, parse_size(&v.size)))
+        .collect();
+    let volumes = json_rows::<RawVolume>(&ask(
+        &bin,
+        &["volume", "ls", "-f", "dangling=true", "--format", "{{json .}}"],
+    )?)
+    .into_iter()
+    .map(|v| Volume {
+        size: sizes.get(&v.name).copied().flatten(),
+        project: label(&v.labels, "com.docker.compose.project"),
+        name: v.name,
+    })
+    .collect();
+
+    Ok(Overview {
+        unavailable: None,
+        usage,
+        containers,
+        dangling_images,
+        unused_images,
+        volumes,
+        networks: unused_networks(&bin)?,
+    })
+}
+
+fn to_image(i: RawImage) -> Image {
+    let tagged = i.repository != "<none>" && i.tag != "<none>";
+    Image {
+        reference: if tagged {
+            format!("{}:{}", i.repository, i.tag)
+        } else {
+            i.id.clone()
+        },
+        size: size(&i.size),
+        // "2026-12-16 08:46:33 +0600 +06" -> date and minute
+        created: i.created_at.chars().take(16).collect(),
+        id: i.id,
+        repository: i.repository,
+        tag: i.tag,
+    }
+}
+
+/// Image ids referenced by any container, running or not.
+fn used_images(bin: &str) -> Result<HashSet<String>, String> {
+    let ids = ask(bin, &["ps", "-aq", "--no-trunc"])?;
+    let ids: Vec<&str> = ids.lines().collect();
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut args = vec!["inspect", "--type", "container", "--format", "{{.Image}}"];
+    args.extend(ids);
+    Ok(ask(bin, &args)?.lines().map(String::from).collect())
+}
+
+fn unused_networks(bin: &str) -> Result<Vec<Network>, String> {
+    Ok(json_rows::<RawNetwork>(&ask(
+        bin,
+        &["network", "ls", "--filter", "dangling=true", "--format", "{{json .}}"],
+    )?)
+    .into_iter()
+    .map(|n| Network {
+        name: n.name,
+        driver: n.driver,
+    })
+    .collect())
+}
+
+fn label(labels: &str, key: &str) -> Option<String> {
+    labels
+        .split(',')
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+        .map(String::from)
+}
+
+/// Names that docker itself would accept, and that cannot be read as options.
+fn valid_reference(r: &str) -> bool {
+    r.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && r.len() <= 512
+        && r.chars().all(|c| c.is_ascii_alphanumeric() || "._-/:@".contains(c))
+}
+
+/// Remove each object separately so that one failure does not hide the others.
+/// No command uses --force: docker refuses anything that is in use.
+async fn remove_each(app: &AppHandle, verb: &[&str], refs: Vec<String>) -> Result<usize, String> {
+    if let Some(bad) = refs.iter().find(|r| !valid_reference(r)) {
+        return Err(format!("invalid Docker reference: {bad:?}"));
+    }
+    let bin = docker()?;
+    let total = refs.len();
+    let mut errors = Vec::new();
+    for r in refs {
+        let mut args: Vec<String> = verb.iter().map(|s| s.to_string()).collect();
+        args.push(r);
+        let done = runner::stream(app, &bin, &args, None).await?;
+        if !done.success() {
+            errors.push(done.error());
+        }
+    }
+    match errors.first() {
+        None => Ok(total),
+        Some(first) => Err(format!("{} of {total} could not be removed: {first}", errors.len())),
+    }
+}
+
+#[tauri::command]
+pub async fn docker_remove_containers(app: AppHandle, ids: Vec<String>) -> Result<usize, String> {
+    remove_each(&app, &["container", "rm"], ids).await
+}
+
+#[tauri::command]
+pub async fn docker_remove_images(app: AppHandle, references: Vec<String>) -> Result<usize, String> {
+    remove_each(&app, &["image", "rm"], references).await
+}
+
+#[tauri::command]
+pub async fn docker_remove_volumes(app: AppHandle, names: Vec<String>, confirmation: String) -> Result<usize, String> {
+    if confirmation != VOLUME_CONFIRMATION {
+        return Err(format!("Type {VOLUME_CONFIRMATION} to confirm deleting volumes."));
+    }
+    remove_each(&app, &["volume", "rm"], names).await
+}
+
+async fn prune(app: &AppHandle, args: &[&str]) -> Result<String, String> {
+    let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    let done = runner::stream(app, &docker()?, &args, None).await?;
+    if !done.success() {
+        return Err(done.error());
+    }
+    Ok(done
+        .stdout
+        .into_iter()
+        .rev()
+        .find(|l| l.starts_with("Total"))
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn docker_prune_networks(app: AppHandle) -> Result<String, String> {
+    prune(&app, &["network", "prune", "-f"]).await
+}
+
+#[tauri::command]
+pub async fn docker_prune_build_cache(app: AppHandle, all: bool) -> Result<String, String> {
+    prune(
+        &app,
+        if all {
+            &["builder", "prune", "-f", "-a"]
+        } else {
+            &["builder", "prune", "-f"]
+        },
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(parse_size("2.311GB (73%)"), Some(2_311_000_000));
+        assert_eq!(parse_size("20.5kB (virtual 303MB)"), Some(20_500));
+        assert_eq!(parse_size("0B"), Some(0));
+        assert_eq!(parse_size("N/A"), None);
+    }
+
+    #[test]
+    fn references() {
+        for ok in ["node:24-alpine", "ghcr.io/a/b:1", "sha256:abc", "docker_db-data"] {
+            assert!(valid_reference(ok), "{ok}");
+        }
+        for bad in ["-f", "--all", "", "a b", "a;b", "$(x)"] {
+            assert!(!valid_reference(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn compose_label() {
+        assert_eq!(
+            label("a=b,com.docker.compose.project=shop,x=y", "com.docker.compose.project").as_deref(),
+            Some("shop")
+        );
+        assert_eq!(label("", "com.docker.compose.project"), None);
+    }
+}

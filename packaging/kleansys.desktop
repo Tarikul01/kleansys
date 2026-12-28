@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=KleanSys
+GenericName=System Cleaner
+Comment=Monitor hardware and reclaim disk space
+Exec=kleansys
+Icon=kleansys
+Terminal=false
+Categories=System;Monitor;
+Keywords=cleaner;monitor;docker;cache;duplicates;services;
+StartupWMClass=kleansys

@@ -1,0 +1,89 @@
+# Requirements and status
+
+What KleanSys must do, where each part lives, and how far it has been checked.
+
+- **Tested**: seen working in the running app, or covered by an automated test.
+- **Built**: implemented and reviewed, but not yet exercised for real.
+- **Open**: missing, or known not to meet the requirement.
+
+## Platform
+
+| # | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| P1 | Rust and Tauri v2 on native WebKitGTK | `src-tauri/` | Tested |
+| P2 | Under 50 MB of memory when idle | `lib.rs` | Open: about 161 MB, see below |
+| P3 | Command output streamed live to a terminal drawer | `runner.rs`, `TerminalDrawer.tsx` | Tested |
+| P4 | Runs as a normal user; `pkexec` only for root work | `privileged.rs`, `helper/` | Tested through `pkexec` with the installed helper; password prompt and AppImage fallback built |
+| P5 | Polkit policy and desktop entry | `packaging/` | Tested (both files validate) |
+| P6 | `.deb` and `.AppImage` bundles | `tauri.conf.json` | Tested on Ubuntu 22.04 and Debian 12 |
+| P7 | Path traversal and root directory guards | `safety.rs`, `helper/src/sysfiles.rs` | Tested |
+
+## A. Dashboard
+
+| # | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| A1 | CPU (total and per thread), RAM, swap and disk gauges every 1.5 s | `monitor.rs`, `Dashboard.tsx` | Tested |
+| A2 | Network and disk throughput | `monitor.rs`, `RateChart.tsx` | Tested |
+| A3 | System summary with CPU and GPU temperatures | `monitor.rs` | Built |
+
+## B. System cleaner
+
+| # | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| B1 | Dry-run scan with sizes; cleans only selected items | `cleaner.rs`, `CleanerPanel.tsx` | Tested |
+| B2 | APT cache, orphaned packages, residual configs | `cleaner.rs`, `helper/src/packages.rs` | Tested |
+| B3 | Old kernels, keeping the running one and one fallback | `helper/src/packages.rs` | Selection tested; removal built |
+| B4 | Disabled snaps, unused Flatpak runtimes, leftover Flatpak data | `cleaner.rs` | Parsing tested; removal built |
+| B5 | Journal, rotated logs, crash reports, `/tmp` | `cleaner.rs`, `helper/src/sysfiles.rs` | Rotated logs and crash reports tested; journal and `/tmp` removal built |
+| B6 | Thumbnails, Trash, broken links, recent files | `cleaner.rs` | Tested |
+| B7 | Browser caches, skipped while the browser runs | `cleaner.rs`, `fsutil.rs` | Tested (Firefox cleaned, running Chrome skipped) |
+
+## C. Docker and developer tools
+
+| # | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| C1 | Storage breakdown | `docker.rs`, `Developer.tsx` | Tested |
+| C2 | Stopped containers: remove selected or all | same | Tested |
+| C3 | Dangling and unused tagged images listed separately | same | In-use matching tested; removal built |
+| C4 | Unused networks and build cache | same | Listing tested; pruning built |
+| C5 | Dangling volumes behind a red confirmation | same | Tested |
+| C6 | npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code, JetBrains caches | `devcache.rs` | Tested (npm end to end) |
+
+## D. Processes, services and startup
+
+| # | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| D1 | Searchable process table with SIGTERM and SIGKILL | `services.rs`, `Services.tsx` | SIGKILL tested; SIGTERM built |
+| D2 | systemd services: start, stop, enable, disable | same, `helper/` | Stop, start and disable tested; enable built |
+| D3 | Toggle entries in `~/.config/autostart` | same | Tested |
+
+## E. Duplicate and large files
+
+| # | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| E1 | Size, then 4 KB hash, then full SHA-256, in parallel | `duplicates.rs` | Tested |
+| E2 | Files over 500 MB | `duplicates.rs` | Tested |
+| E3 | Move to Trash, always keeping one copy | `duplicates.rs` | Tested |
+
+## Idle memory (P2)
+
+Measured on 2026-12-28 in a Debian 12 container, 30 seconds after start on the Dashboard (20 seconds
+for the blank window). Figures are proportional set size (PSS), which splits shared libraries fairly
+between the processes using them.
+
+| Process | KleanSys | Blank WebKitGTK window |
+| --- | --- | --- |
+| Main | 62 MB | 55 MB |
+| WebKit network | 20 MB | 20 MB |
+| WebKit web | 79 MB | 54 MB |
+| **Total** | **161 MB** | **129 MB** |
+
+An empty WebKitGTK window already exceeds 50 MB, so the target cannot be met with Tauri on Linux.
+KleanSys itself adds about 32 MB. Meeting 50 MB would need a native toolkit instead of a web view.
+
+## Still to check on a real desktop
+
+- The Polkit password dialog. The test container authorised the helper by rule instead.
+- Removing old kernels, disabled snaps and Flatpak runtimes.
+- Removing Docker images, and pruning networks and build cache.
+- Temperature sensors.

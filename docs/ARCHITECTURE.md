@@ -1,0 +1,43 @@
+# Architecture
+
+```
+React UI (WebKitGTK)            unprivileged, knows item ids only
+   │  invoke / events
+Tauri backend (src-tauri/src)   unprivileged, owns scan results and paths
+   │  pkexec, JSON on stdin
+kleansys-helper                 root, accepts typed actions only
+```
+
+## Cleaning flow
+
+1. `scan_items` measures everything and keeps the exact targets in backend memory.
+2. The UI shows sizes and previews, and sends back the ids that were ticked.
+3. `clean_items` consumes the scan, so each scan can be used only once.
+4. User-level deletions pass `safety::check_deletable` immediately before removal.
+5. Root actions are batched into one `pkexec` call, so there is one password prompt.
+6. The UI scans again and reports what was freed.
+
+## Privilege boundary
+
+`kleansys_helper::plan` turns a `PrivAction` into fixed commands after checking it against the live
+system. The helper calls `plan` itself and does not trust the app. It runs programs by absolute path
+with a cleared environment, and deletes files without following symlinks.
+
+Without the `.deb` (AppImage or development) there is no installed helper. `privileged.rs` then
+plans in the app and runs each system binary through `pkexec`, which may prompt more than once.
+
+## Events
+
+| Event | Payload | Used by |
+| --- | --- | --- |
+| `terminal` | `{ stream, line }` | terminal drawer |
+| `duplicate-progress` | `{ phase, done, total }` | duplicate scan progress |
+
+## Adding a cleaner item
+
+- **Developer cache:** add an entry to `CACHES` in `devcache.rs`.
+- **Browser:** add an entry to `BROWSERS` in `cleaner.rs`, including how to detect it running.
+- **Root item:** add a `PrivAction` variant, validate it in `plan`, and add a test that a bad
+  request is refused.
+
+List only data the tool can recreate. Anything that may hold user data must be `Risk::Danger`.

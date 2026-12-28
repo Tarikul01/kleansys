@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: Ubuntu, Cantarell, "Noto Sans", system-ui, sans-serif;
+  --font-mono: "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+
+  --color-base: #101418;
+  --color-panel: #171d22;
+  --color-raised: #202930;
+  --color-line: #2a343c;
+  --color-ink: #e6ecef;
+  --color-muted: #9dabb4;
+
+  --color-accent: #2fb8a0;
+  --color-accent-ink: #06231e;
+  --color-series-1: #2fa48f;
+  --color-series-2: #c98a2b;
+  --color-warn: #e3a63d;
+  --color-danger: #ef6b62;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-base text-ink text-sm antialiased select-none;
+    overflow: hidden;
+  }
+  button:not(:disabled), summary, label:has(input:not(:disabled)) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  input[type="checkbox"] {
+    appearance: none;
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    border: 1.5px solid #5d6d78;
+    border-radius: 4px;
+    background: center / 100% no-repeat var(--color-base);
+  }
+  input[type="checkbox"]:is(:checked, :indeterminate) { border-color: var(--color-accent); background-color: var(--color-accent); }
+  input[type="checkbox"]:checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2306231e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+  }
+  input[type="checkbox"]:indeterminate {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='%2306231e' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E");
+  }
+  input[type="checkbox"]:disabled { opacity: 0.4; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #35424b; border: 3px solid transparent; background-clip: content-box; border-radius: 8px; }
+  dialog::backdrop { background: rgb(5 8 10 / 0.65); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+  }
+}

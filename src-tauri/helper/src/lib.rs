@@ -163,6 +163,9 @@ pub fn plan(action: &PrivAction) -> Result<Vec<Step>, String> {
             )])
         }
         PrivAction::UninstallSnap { name } => {
+            if let Some(why) = packages::snap_protection(name) {
+                return Err(format!("{name} is protected: {why}"));
+            }
             if !packages::snap_apps()?.iter().any(|s| &s.name == name) {
                 return Err(format!("{name} is not a removable snap app"));
             }
@@ -280,5 +283,9 @@ mod tests {
     fn rejects_unknown_actions() {
         assert!(serde_json::from_str::<PrivAction>(r#"{"action":"shell","cmd":"id"}"#).is_err());
         assert!(plan(&PrivAction::JournalVacuum { days: 0 }).is_err());
+        assert!(plan(&PrivAction::UninstallSnap {
+            name: "snap-store".into()
+        })
+        .is_err());
     }
 }

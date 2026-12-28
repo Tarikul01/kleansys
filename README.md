@@ -9,7 +9,7 @@
 A system monitor and cleaner for Ubuntu and Debian that deletes nothing until you confirm.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
-![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-2fb8a0)
+![Version 0.2.1](https://img.shields.io/badge/version-0.2.1-2fb8a0)
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
 ![Built with Rust](https://img.shields.io/badge/Rust-333?logo=rust&logoColor=white)
@@ -186,7 +186,9 @@ uv and Go build caches.
 4. Confirm. Ticked files are deleted permanently, including saved logins and history.
 
 It covers APT, Snap and Flatpak apps. Files are matched by the app's own name, so an app that stores data
-under a different name may leave something behind. System parts, databases and container engines are locked.
+under a different name may leave something behind. System apps that your desktop needs, such as
+Settings, Files and System Monitor, are listed separately and cannot be uninstalled. Databases and container
+engines are locked too.
 
 ## Safety
 
@@ -247,7 +249,7 @@ No. Package cleaning relies on APT and dpkg, and KleanSys is tested only on Ubun
 
 ## Project status
 
-KleanSys is at version 0.2.0. The main features work, but some removals, such as old kernels, snaps and
+KleanSys is at version 0.2.1. The main features work, but some removals, such as old kernels, snaps and
 Flatpak runtimes, have not yet been tested on a real system.
 [Requirements and status](docs/REQUIREMENTS.md) lists what has been tested and what has not.
 

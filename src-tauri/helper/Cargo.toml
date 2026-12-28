@@ -1,6 +1,6 @@
 [package]
 name = "kleansys-helper"
-version = "0.2.0"
+version = "0.2.1"
 description = "Privileged helper for KleanSys, started through pkexec"
 edition = "2021"
 license = "MIT"

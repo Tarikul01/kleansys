@@ -54,7 +54,7 @@ export type InstalledApp = {
   summary: string;
   version: string;
   source: "deb" | "snap" | "flatpak";
-  graphical: boolean;
+  kind: "app" | "system" | "command";
   size: number;
   data: number;
   locked: string | null;
@@ -121,7 +121,7 @@ export const api = {
   scan: (scope: Scope) => invoke<ScanReport>("scan_items", { scope }),
   clean: (scope: Scope, picks: CleanPick[]) => invoke<CleanResult[]>("clean_items", { scope, picks }),
 
-  appSummary: () => invoke<{ apps: number; packages: number; size: number }>("app_summary"),
+  appSummary: () => invoke<{ apps: number; size: number; system: number; packages: number }>("app_summary"),
   apps: () => invoke<InstalledApp[]>("list_apps"),
   appUsage: () => invoke<Record<string, AppUsage>>("app_usage"),
   planUninstall: (id: string) => invoke<UninstallPlan>("plan_uninstall", { id }),

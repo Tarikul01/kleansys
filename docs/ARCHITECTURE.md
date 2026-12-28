@@ -38,7 +38,8 @@ Files are matched by the package name, menu entry name and window class in `.con
 `SHARED_NAMES`, never matches. Folders with other names go in `KNOWN`.
 
 The helper repeats the simulation and refuses if APT would remove anything protected, or anything the user
-was not shown. Protected packages are listed in `CORE` and `DATA_BEARING` in `packages.rs`.
+was not shown. Protected packages are listed in `CORE`, `CORE_SNAPS` and `DATA_BEARING` in
+`packages.rs`. Protected apps with a menu entry are shown as system apps.
 
 ## Privilege boundary
 

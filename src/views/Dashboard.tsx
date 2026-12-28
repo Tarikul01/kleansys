@@ -70,7 +70,7 @@ export function Dashboard({ active, go }: { active: boolean; go: (id: string) =>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">Installed apps</span>
           <span className="block text-xs text-muted">
-            {apps ? `${bytes(apps.size)} on disk · ${plural(apps.packages, "system package")} in total` : "See what each one uses, or uninstall it"}
+            {apps ? `${bytes(apps.size)} on disk · plus ${plural(apps.system, "system app")} · ${plural(apps.packages, "package")} in total` : "See what each one uses, or uninstall it"}
           </span>
         </span>
         <span className="flex items-center gap-1 text-muted">View all <ChevronRight size={16} /></span>

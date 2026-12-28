@@ -29,6 +29,27 @@ pub enum Source {
     Flatpak,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Has a menu entry and can be removed without harming the desktop.
+    App,
+    /// Has a menu entry but belongs to the desktop, such as Settings or Files.
+    System,
+    /// No menu entry.
+    Command,
+}
+
+impl Kind {
+    fn of(graphical: bool, locked: Option<&str>) -> Self {
+        match (graphical, locked) {
+            (false, _) => Self::Command,
+            (true, Some(packages::SYSTEM_PART)) => Self::System,
+            (true, _) => Self::App,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppView {
@@ -37,8 +58,7 @@ pub struct AppView {
     summary: String,
     version: String,
     source: Source,
-    /// Has a window and a menu entry, unlike a command-line package.
-    graphical: bool,
+    kind: Kind,
     size: u64,
     /// Settings, caches and data in the home directory.
     data: u64,
@@ -148,7 +168,7 @@ fn deb_apps(installed: &[Installed]) -> Result<Vec<App>, String> {
         .filter_map(|p| {
             let bare = p.name.split(':').next().unwrap_or(&p.name);
             let own = entries.get(&p.name).or_else(|| entries.get(bare));
-            let locked = packages::protection(p).map(String::from);
+            let locked = packages::protection(p);
             // System parts, libraries and package bundles without a menu entry
             // are of no interest here.
             let plumbing = locked.is_some() || ["lib", "fonts-", "ubuntu-"].iter().any(|x| bare.starts_with(x));
@@ -175,10 +195,10 @@ fn deb_apps(installed: &[Installed]) -> Result<Vec<App>, String> {
                         .unwrap_or_else(|| p.summary.clone()),
                     version: p.version.clone(),
                     source: Source::Deb,
-                    graphical: main.is_some(),
+                    kind: Kind::of(main.is_some(), locked),
                     size: p.size,
                     data: 0,
-                    locked,
+                    locked: locked.map(String::from),
                 },
                 package: p.name.clone(),
                 names: clean_names(names),
@@ -205,6 +225,7 @@ fn snap_apps() -> Result<Vec<App>, String> {
                     file.starts_with(&format!("{}_", s.name)) && file.ends_with(".desktop")
                 })
                 .find_map(|p| read_entry(p));
+            let locked = packages::snap_protection(&s.name);
             let file = PathBuf::from(format!("/var/lib/snapd/snaps/{}_{}.snap", s.name, s.revision));
             App {
                 view: AppView {
@@ -213,10 +234,10 @@ fn snap_apps() -> Result<Vec<App>, String> {
                     summary: entry.as_ref().map(|e| e.comment.clone()).unwrap_or_default(),
                     version: s.version,
                     source: Source::Snap,
-                    graphical: entry.is_some(),
+                    kind: Kind::of(entry.is_some(), locked),
                     size: fsutil::measure(&[file]).bytes,
                     data: 0,
-                    locked: None,
+                    locked: locked.map(String::from),
                 },
                 package: s.name,
                 names: vec![],
@@ -256,7 +277,7 @@ fn parse_flatpaks(out: &str) -> Vec<App> {
                     summary: f[0].to_string(),
                     version: f[2].to_string(),
                     source: Source::Flatpak,
-                    graphical: true,
+                    kind: Kind::App,
                     size: crate::docker::parse_size(f[3]).unwrap_or(0),
                     data: 0,
                     locked: None,
@@ -632,9 +653,11 @@ fn flatpak_owner(pid: u32, apps: &[App]) -> Option<String> {
 
 #[derive(Serialize)]
 pub struct AppSummary {
+    /// Apps the user can remove, and their size.
     apps: usize,
-    packages: usize,
     size: u64,
+    system: usize,
+    packages: usize,
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -648,11 +671,12 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 pub async fn app_summary() -> Result<AppSummary, String> {
     blocking(|| {
         let found = inventory()?;
-        let apps = found.apps.iter().filter(|a| a.view.graphical);
+        let of = |kind| found.apps.iter().filter(move |a| a.view.kind == kind);
         Ok(AppSummary {
-            apps: apps.clone().count(),
+            apps: of(Kind::App).count(),
+            system: of(Kind::System).count(),
             packages: found.packages,
-            size: apps.map(|a| a.view.size).sum(),
+            size: of(Kind::App).map(|a| a.view.size).sum(),
         })
     })
     .await
@@ -870,7 +894,7 @@ mod tests {
                 summary: String::new(),
                 version: String::new(),
                 source: Source::Deb,
-                graphical: true,
+                kind: Kind::App,
                 size: 0,
                 data: 0,
                 locked: None,
@@ -940,6 +964,15 @@ mod tests {
         assert_eq!(found(1), [".config/BraveSoftware/Brave-Browser"]);
         assert_eq!(found(2), [".config/Code", ".config/autostart/code.desktop", ".vscode"]);
         assert!(found(3).is_empty(), "{:?}", found(3));
+    }
+
+    #[test]
+    fn kinds() {
+        assert_eq!(Kind::of(true, None), Kind::App);
+        assert_eq!(Kind::of(true, Some(packages::SYSTEM_PART)), Kind::System);
+        // Locked for another reason, but still something the user installed.
+        assert_eq!(Kind::of(true, Some("other")), Kind::App);
+        assert_eq!(Kind::of(false, None), Kind::Command);
     }
 
     #[test]

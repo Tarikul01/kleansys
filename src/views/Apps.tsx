@@ -10,10 +10,17 @@ const NOTHING: AppUsage = { memory: 0, cpu: 0, processes: 0 };
 const SOURCES = { deb: "APT", snap: "Snap", flatpak: "Flatpak" };
 const TOP = 6;
 
+type Kind = InstalledApp["kind"];
+const KINDS: { id: Kind; label: string; one: string }[] = [
+  { id: "app", label: "Installed apps", one: "installed app" },
+  { id: "system", label: "System apps", one: "system app" },
+  { id: "command", label: "Command-line packages", one: "package" },
+];
+
 export function Apps({ active }: { active: boolean }) {
   const [apps, setApps] = useState<InstalledApp[] | null>(null);
   const [usage, setUsage] = useState<Record<string, AppUsage>>({});
-  const [kind, setKind] = useState<"apps" | "packages">("apps");
+  const [kind, setKind] = useState<Kind>("app");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "size", desc: true });
   const [target, setTarget] = useState<{ app: InstalledApp; plan: UninstallPlan } | null>(null);
@@ -35,7 +42,7 @@ export function Apps({ active }: { active: boolean }) {
 
   const use = (a: InstalledApp) => usage[a.id] ?? NOTHING;
   const value = (a: InstalledApp, key: Exclude<SortKey, "name">) => (key === "size" || key === "data" ? a[key] : use(a)[key]);
-  const ofKind = useMemo(() => (apps ?? []).filter((a) => a.graphical === (kind === "apps")), [apps, kind]);
+  const ofKind = useMemo(() => (apps ?? []).filter((a) => a.kind === kind), [apps, kind]);
   const q = query.trim().toLowerCase();
   const shown = ofKind
     .filter((a) => !q || `${a.name} ${a.id} ${a.summary}`.toLowerCase().includes(q))
@@ -92,15 +99,17 @@ export function Apps({ active }: { active: boolean }) {
       {largest.length > 0 && <Largest apps={largest} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs tabs={[{ id: "apps", label: "Apps" }, { id: "packages", label: "Command-line packages" }]} value={kind} onChange={setKind} />
+        <Tabs tabs={KINDS.map((k) => ({ id: k.id, label: `${k.label}${apps ? ` (${apps.filter((a) => a.kind === k.id).length})` : ""}` }))} value={kind} onChange={setKind} />
         <div className="flex items-center gap-2">
           <SearchBox value={query} onChange={setQuery} placeholder="Search apps" />
           <Button onClick={() => run("load", load)} busy={busy === "load"} disabled={busy !== null}>Refresh</Button>
         </div>
       </div>
 
+      {kind === "system" && <Notice kind="info">Your desktop needs these apps, so they cannot be uninstalled.</Notice>}
+
       <Panel
-        title={apps ? plural(shown.length, kind === "apps" ? "app" : "package") : busy ? "Reading installed apps…" : "Apps unavailable"}
+        title={apps ? plural(shown.length, KINDS.find((k) => k.id === kind)?.one ?? "app") : busy ? "Reading installed apps…" : "Apps unavailable"}
         detail={apps && `${bytes(sum(shown, (a) => a.size))} installed, ${bytes(sum(shown, (a) => a.data))} of settings, caches and data in your home folder`}
       >
         <table className="w-full table-fixed text-left">

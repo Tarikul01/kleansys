@@ -215,7 +215,6 @@ fn parse_installed(out: &str) -> Vec<Installed> {
 
 /// Packages a desktop needs to start, log in, get online or update itself.
 const CORE: &[&str] = &[
-    "kleansys",
     "sudo",
     "apt",
     "dpkg",
@@ -268,6 +267,24 @@ const CORE: &[&str] = &[
     "efibootmgr",
     "software-properties-gtk",
     "update-manager",
+    // Desktop tools for looking after the computer itself.
+    "gnome-system-monitor",
+    "gnome-disk-utility",
+    "gnome-terminal",
+    "gnome-console",
+    "gnome-logs",
+    "gnome-power-manager",
+    "gnome-startup-applications",
+    "gnome-software",
+    "system-config-printer",
+    "seahorse",
+    "file-roller",
+    "yelp",
+    "dolphin",
+    "konsole",
+    "plasma-systemmonitor",
+    "plasma-discover",
+    "systemsettings",
     "xdg-desktop-portal-gnome",
     "xdg-desktop-portal-gtk",
 ];
@@ -287,15 +304,30 @@ const CORE_PREFIX: &[&str] = &[
     "language-pack-",
 ];
 
+pub const SYSTEM_PART: &str = "Part of the system";
+/// Snaps that Ubuntu ships as parts of the desktop.
+const CORE_SNAPS: &[&str] = &[
+    "snap-store",
+    "firmware-updater",
+    "desktop-security-center",
+    "prompting-client",
+];
+
+pub fn snap_protection(name: &str) -> Option<&'static str> {
+    CORE_SNAPS.contains(&name).then_some(SYSTEM_PART)
+}
+
 /// Why a package may not be uninstalled here, if so.
 pub fn protection(p: &Installed) -> Option<&'static str> {
     let name = bare(&p.name);
-    if p.essential
+    if name == "kleansys" {
+        Some("KleanSys cannot uninstall itself while it runs")
+    } else if p.essential
         || matches!(p.priority.as_str(), "required" | "important")
         || CORE.contains(&name)
         || CORE_PREFIX.iter().any(|c| name.starts_with(c))
     {
-        Some("Part of the system")
+        Some(SYSTEM_PART)
     } else if DATA_BEARING.iter().any(|d| name.contains(d)) {
         Some("Uninstalling can delete databases or container data")
     } else {
@@ -612,6 +644,7 @@ mod tests {
             "kleansys",
             "gnome-shell",
             "nautilus",
+            "gnome-system-monitor",
             "language-pack-en",
             "systemd-sysv",
             "linux-image-6.8.0-1-generic",
@@ -650,6 +683,12 @@ mod tests {
         assert!(names("Purg app [1]\nInst other (2)\n").is_err());
         assert!(names("Purg app [1]\nPurg mystery [1]\n").is_err());
         assert!(names("").is_err());
+    }
+
+    #[test]
+    fn desktop_snaps_are_protected() {
+        assert!(snap_protection("snap-store").is_some());
+        assert!(snap_protection("spotify").is_none());
     }
 
     #[test]

@@ -58,3 +58,19 @@ KleanSys deletes files, so these are not negotiable:
 Keep each pull request to one change, describe what it does and how you tested it, and add a screenshot
 if the interface changes. By contributing, you agree that your work is released under the
 [MIT License](LICENSE).
+
+## Publish a release (maintainers)
+
+1. Set the new version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
+   `src-tauri/helper/Cargo.toml`, and in the version badge in `README.md`.
+2. Run `npm install --package-lock-only` and `scripts/docker-build.sh` to update both lock files, then
+   commit and push.
+3. Tag that commit and push the tag, for example:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+The [release workflow](.github/workflows/release.yml) then runs the checks, builds the `.deb` and AppImage,
+and publishes them with checksums. It stops if the tag does not match the app version.

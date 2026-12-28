@@ -59,35 +59,20 @@ your normal user and asks for your password only when an action needs it.
 
 ## Installation
 
-### Requirements
-
-- Ubuntu 22.04 or later, or Debian 12 or later, on a 64-bit PC (amd64)
-- [Git](https://git-scm.com/) and [Docker](https://docs.docker.com/engine/install/) to build the package
-
-There are no prebuilt downloads yet. The build runs inside Docker, so you do not need Rust or Node.js.
+KleanSys runs on Ubuntu 22.04 or later and Debian 12 or later, on a 64-bit PC (amd64).
 
 ### Install the `.deb` package (recommended)
 
-**1. Get the code**
+**1. Download** `kleansys_<version>_amd64.deb` from the
+[latest release](https://github.com/Tarikul01/kleansys/releases/latest).
+
+**2. Install it** from the folder you downloaded it to:
 
 ```sh
-git clone https://github.com/Tarikul01/kleansys.git
-cd kleansys
+sudo apt install ./kleansys_*_amd64.deb
 ```
 
-**2. Build the package.** The first build downloads its tools and takes the longest.
-
-```sh
-scripts/docker-build.sh
-```
-
-**3. Install it**
-
-```sh
-sudo apt install ./src-tauri/target/release/bundle/deb/kleansys_0.1.0_amd64.deb
-```
-
-**4. Start it** from your applications menu, or run:
+**3. Start it** from your applications menu, or run:
 
 ```sh
 kleansys
@@ -95,19 +80,46 @@ kleansys
 
 Do not start KleanSys with `sudo`. It asks for your password when it needs it.
 
+To **update**, download the new package and install it the same way. Delete the old file first, so that
+only one matches the command.
+
 <details>
 <summary><b>Run the AppImage without installing</b></summary>
 
-Follow steps 1 and 2, then run:
+Download the `.AppImage` from the [latest release](https://github.com/Tarikul01/kleansys/releases/latest), then:
 
 ```sh
-./src-tauri/target/release/bundle/appimage/kleansys_0.1.0_amd64.AppImage
+chmod +x kleansys_*_amd64.AppImage
+./kleansys_*_amd64.AppImage
 ```
 
 If it reports that FUSE is missing, add `--appimage-extract-and-run`. The AppImage may ask for your
 password once per action instead of once per cleanup.
 
 </details>
+
+<details>
+<summary><b>Check your download</b></summary>
+
+Download `SHA256SUMS` from the same release into the same folder, then:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+</details>
+
+### Build from source
+
+You need [Git](https://git-scm.com/) and [Docker](https://docs.docker.com/engine/install/). The build runs
+inside Docker, so you do not need Rust or Node.js.
+
+```sh
+git clone https://github.com/Tarikul01/kleansys.git
+cd kleansys
+scripts/docker-build.sh
+sudo apt install ./src-tauri/target/release/bundle/deb/kleansys_*_amd64.deb
+```
 
 <details>
 <summary><b>Build without Docker</b></summary>
@@ -122,14 +134,6 @@ npm run tauri build
 The packages are written to `src-tauri/target/release/bundle/`.
 
 </details>
-
-### Update
-
-```sh
-git pull
-scripts/docker-build.sh
-sudo apt install --reinstall ./src-tauri/target/release/bundle/deb/kleansys_*_amd64.deb
-```
 
 ### Uninstall
 

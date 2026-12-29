@@ -86,4 +86,4 @@ if the interface changes. By contributing, you agree that your work is released 
 
 The [release workflow](.github/workflows/release.yml) then runs the checks on Linux and Windows, builds the `.deb`,
 AppImage and Windows installer, publishes them with checksums, and replaces the `ubuntu` and
-`windows` branches with the new apps. Do not commit to those two branches; all source code is in `main`. It stops if the tag does not match the app version.
+`windows` branches with install instructions that link to the release. Do not commit to those two branches; all source code is in `main`. It stops if the tag does not match the app version.

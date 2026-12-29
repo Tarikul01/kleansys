@@ -9,6 +9,7 @@
 A system monitor and cleaner for Windows, Ubuntu and Debian that deletes nothing until you confirm.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
+[![Total downloads](https://img.shields.io/github/downloads/Tarikul01/kleansys/total?label=downloads&color=2fb8a0)](https://github.com/Tarikul01/kleansys/releases)
 ![Version 0.5.0](https://img.shields.io/badge/version-0.5.0-2fb8a0)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
@@ -23,6 +24,7 @@ A system monitor and cleaner for Windows, Ubuntu and Debian that deletes nothing
 | Ubuntu / Debian | Windows |
 | :---: | :---: |
 | **[⬇ Download for Ubuntu](https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Ubuntu.deb)** | **[⬇ Download for Windows](https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Windows-Setup.exe)** |
+| ![Ubuntu downloads](https://img.shields.io/github/downloads/Tarikul01/kleansys/KleanSys-Ubuntu.deb?displayAssetName=false&label=downloads&color=E95420) | ![Windows downloads](https://img.shields.io/github/downloads/Tarikul01/kleansys/KleanSys-Windows-Setup.exe?displayAssetName=false&label=downloads&color=0078D4) |
 | Ubuntu 22.04+, Debian 12+ (64-bit) | Windows 10 and 11 (64-bit) |
 | `KleanSys-Ubuntu.deb` | `KleanSys-Windows-Setup.exe` |
 | [How to install](#ubuntu-and-debian) | [How to install](#windows) |

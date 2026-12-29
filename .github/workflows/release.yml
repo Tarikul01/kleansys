@@ -104,14 +104,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "KleanSys $GITHUB_REF_NAME" --generate-notes
 
-      # Each branch holds one commit: the newest app and how to install it.
+      # Each branch holds one commit: a README that links to the release. The apps are
+      # not copied there, because GitHub counts only downloads from releases.
       - name: Update the ubuntu and windows branches
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           publish() {
             dir=$(mktemp -d)
-            cp "release/$2" "$dir/"
             sed "s/VERSION/$GITHUB_REF_NAME/" "packaging/branches/$1.md" > "$dir/README.md"
             git -C "$dir" init -q -b "$1"
             git -C "$dir" add -A
@@ -120,5 +120,5 @@ jobs:
               commit -qm "KleanSys $GITHUB_REF_NAME"
             git -C "$dir" push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "$1"
           }
-          publish ubuntu KleanSys-Ubuntu.deb
-          publish windows KleanSys-Windows-Setup.exe
+          publish ubuntu
+          publish windows

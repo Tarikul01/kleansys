@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KleanSys: free disk cleaner for Windows and Ubuntu</title>
+<meta name="description" content="See what fills your disk and choose exactly what goes. A free, open-source system monitor and cleaner for Windows, Ubuntu and Debian.">
+<link rel="canonical" href="https://kleansys.github.io/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#2fb8a0">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kleansys.github.io/">
+<meta property="og:title" content="KleanSys: see what fills your disk">
+<meta property="og:description" content="A free, open-source system monitor and cleaner for Windows, Ubuntu and Debian. Nothing is deleted until you confirm.">
+<meta property="og:image" content="https://kleansys.github.io/images/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:dark;--base:#101418;--panel:#171d22;--line:#2a343c;--ink:#e6ecef;--muted:#9dabb4;--teal:#2fb8a0;--deep:#06231e}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--base);color:var(--ink);font:17px/1.6 Ubuntu,Cantarell,"Noto Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(48px,7vw,96px) max(5vw,16px)}
+.in{max-width:1180px;margin:auto}
+h1,h2,h3,p,ol,ul,figure{margin:0}
+h1{font-size:clamp(34px,5vw,56px);line-height:1.08;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:clamp(27px,3.4vw,38px);line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
+h3{font-size:19px;line-height:1.3}
+p{max-width:62ch}
+a{color:var(--teal);text-underline-offset:3px}
+img{display:block;width:100%;height:auto}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:4px}
+.muted{color:var(--muted)}
+
+.hero{background:var(--teal);color:var(--deep);padding-top:20px;padding-bottom:0}
+.hero :focus-visible{outline-color:var(--deep)}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 24px}
+nav a{color:inherit;text-decoration:none;font-weight:500;padding:10px 0}
+nav a:hover{text-decoration:underline}
+nav .logo{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;margin-right:auto}
+nav .logo img{width:36px}
+.top{padding:clamp(36px,5vw,68px) 0 clamp(32px,4vw,52px);display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 64px;align-items:end}
+.top p{font-size:18px}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.btn{flex:1 1 210px;background:var(--deep);color:#fff;text-decoration:none;font-weight:500;padding:13px 20px;border-radius:10px;line-height:1.35}
+.btn small{display:block;font-weight:400;font-size:14px;color:#b9d8d1}
+.btn:hover{background:#0c352e}
+.shot{border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+.hero .shot{border-radius:14px 14px 0 0;border-bottom:0;height:clamp(230px,44vw,520px);box-shadow:0 -6px 50px #06231e55}
+
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:28px 56px;align-items:center}
+.row+.row{margin-top:clamp(56px,8vw,104px)}
+.row p{margin-top:14px;color:var(--muted)}
+.flip .shot{order:-1}
+.flip{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+
+.panel{background:var(--panel)}
+.more{list-style:none;padding:0;margin-top:36px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:32px 48px}
+.more p{color:var(--muted);margin-top:6px}
+
+.steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px 64px;margin-top:36px}
+ol{padding-left:22px;margin:14px 0}
+li+li{margin-top:8px}
+.more li+li{margin-top:0}
+pre{background:#0a0d10;border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font:15px/1.7 "Ubuntu Mono","DejaVu Sans Mono",monospace;margin:16px 0}
+.note{font-size:15px;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding:28px max(5vw,16px)}
+footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;font-size:15px}
+footer span{margin-right:auto;color:var(--muted)}
+@media(max-width:800px){
+  .top,.row,.flip,.steps{grid-template-columns:minmax(0,1fr)}
+  .flip .shot{order:0}
+  .hero .shot img{width:760px;max-width:none}
+  .hide{display:none}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="band hero"><div class="in">
+  <nav aria-label="Main">
+    <a class="logo" href="#top" id="top"><img src="icon.svg" alt="" width="36" height="36">KleanSys</a>
+    <a class="hide" href="#features">Features</a>
+    <a class="hide" href="#safety">Safety</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/Tarikul01/kleansys">GitHub</a>
+  </nav>
+  <div class="top">
+    <h1>See what fills your disk. Choose exactly what goes.</h1>
+    <div>
+      <p>KleanSys is a free, open-source system monitor and cleaner. It deletes nothing until you confirm.</p>
+      <div class="btns">
+        <a class="btn" href="https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Windows-Setup.exe">Download for Windows<small>Windows 10 and 11, 64-bit</small></a>
+        <a class="btn" href="https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Ubuntu.deb">Download for Ubuntu<small>Ubuntu 22.04+, Debian 12+, 64-bit</small></a>
+      </div>
+    </div>
+  </div>
+  <div class="shot"><img src="images/cleaner-charts.png" width="1180" height="780" alt="KleanSys system cleaner: a chart of the space you can free, the largest items, and a list with checkboxes"></div>
+</div></header>
+
+<main>
+<section class="band" id="features"><div class="in">
+  <div class="row">
+    <div>
+      <h2>Know why your computer is slow</h2>
+      <p>The dashboard shows processor, memory, swap and disk use live, along with network, disk activity and temperatures. Gauges change colour when something is nearly full.</p>
+    </div>
+    <div class="shot"><img loading="lazy" src="images/dashboard.png" width="1180" height="780" alt="Dashboard with gauges for CPU, memory, swap and disk"></div>
+  </div>
+  <div class="row flip">
+    <div>
+      <h2>Uninstall the whole app</h2>
+      <p>See how much disk and memory each app takes. Remove one together with its settings, caches and data, and untick any files you want to keep.</p>
+    </div>
+    <div class="shot"><img loading="lazy" src="images/apps.png" width="1180" height="780" alt="Installed apps with their sizes and uninstall buttons"></div>
+  </div>
+  <div class="row">
+    <div>
+      <h2>Get your space back from Docker</h2>
+      <p>One button removes what is safe: temporary build files and old image leftovers. Everything else is explained in plain words, with its risk, before you choose.</p>
+    </div>
+    <div class="shot"><img loading="lazy" src="images/docker.png" width="1180" height="780" alt="Docker screen showing space used and what is safe to free"></div>
+  </div>
+</div></section>
+
+<section class="band panel"><div class="in">
+  <h2>Also in the same window</h2>
+  <ul class="more">
+    <li><h3>Developer caches</h3><p>npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, NuGet, Gradle, VS Code and JetBrains.</p></li>
+    <li><h3>Duplicate finder</h3><p>Finds exact copies and files over 500 MB, and moves the ones you pick to Trash.</p></li>
+    <li><h3>Processes and services</h3><p>End a frozen app, manage services and choose what starts when you log in.</p></li>
+    <li><h3>Speed up, on Windows</h3><p>Startup apps, power plan, visual effects, drive optimization and Windows repair.</p></li>
+    <li><h3>Pick single parts</h3><p>Clean one log file or one part of a browser cache instead of everything.</p></li>
+    <li><h3>Command output</h3><p>A terminal drawer shows the output of cleanup commands as they run.</p></li>
+  </ul>
+</div></section>
+
+<section class="band" id="safety"><div class="in">
+  <h2>Careful with your files</h2>
+  <ul class="more">
+    <li><h3>You see it first</h3><p>Only items that were scanned and ticked can be removed.</p></li>
+    <li><h3>Browser data stays</h3><p>Cleaning never touches logins, history, bookmarks or cookies.</p></li>
+    <li><h3>Asks for permission</h3><p>The app runs as your normal user and requests administrator rights only when an action needs them.</p></li>
+  </ul>
+  <p class="note" style="margin-top:32px">Duplicates and large files go to Trash. Most other cleaned items are deleted permanently, so check the list before you confirm.</p>
+</div></section>
+
+<section class="band panel" id="install"><div class="in">
+  <h2>Install KleanSys</h2>
+  <div class="steps">
+    <div>
+      <h3>Windows</h3>
+      <ol>
+        <li><a href="https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Windows-Setup.exe">Download the installer</a> and open it.</li>
+        <li>If you see “Windows protected your PC”, click <b>More info</b>, then <b>Run anyway</b>. The installer is not signed with a paid certificate yet.</li>
+        <li>Click <b>Yes</b> and follow the installer.</li>
+      </ol>
+      <p class="note">The Windows version is new. It was tested on Windows Server 2025, but not yet on Windows 10 or 11.</p>
+    </div>
+    <div>
+      <h3>Ubuntu and Debian</h3>
+      <p style="margin-top:14px"><a href="https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Ubuntu.deb">Download the package</a>, then run:</p>
+      <pre tabindex="0">cd ~/Downloads
+sudo apt install ./KleanSys-Ubuntu.deb</pre>
+      <p>Start KleanSys from your applications menu.</p>
+      <p class="note" style="margin-top:12px">Prefer not to install? <a href="https://github.com/Tarikul01/kleansys/releases/latest/download/KleanSys-Ubuntu.AppImage">Get the AppImage</a>.</p>
+    </div>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="in">
+  <span>KleanSys is open source under the MIT license.</span>
+  <a href="https://github.com/Tarikul01/kleansys#user-guide">User guide</a>
+  <a href="https://github.com/Tarikul01/kleansys/issues">Report a problem</a>
+  <a href="https://github.com/Tarikul01/kleansys">Source code</a>
+</div></footer>
+</body>
+</html>

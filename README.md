@@ -10,7 +10,7 @@ A system monitor and cleaner for Windows, Ubuntu and Debian that deletes nothing
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/Tarikul01/kleansys/total?label=downloads&color=2fb8a0)](https://github.com/Tarikul01/kleansys/releases)
-![Version 0.5.0](https://img.shields.io/badge/version-0.5.0-2fb8a0)
+![Version 0.6.0](https://img.shields.io/badge/version-0.6.0-2fb8a0)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
@@ -427,7 +427,7 @@ No. Package cleaning relies on APT and dpkg, and KleanSys is tested only on Ubun
 
 ## Project status
 
-KleanSys is at version 0.5.0. The Windows version is new. It passes its tests and
+KleanSys is at version 0.6.0. The Windows version is new. It passes its tests and
 a trial run on Windows Server 2025, but has not been tried on Windows 10 or 11 yet. The main features work, but some removals, such as old kernels, snaps and
 Flatpak runtimes, have not yet been tested on a real system.
 [Requirements and status](docs/REQUIREMENTS.md) lists what has been tested and what has not.

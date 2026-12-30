@@ -268,6 +268,9 @@ engines are locked too.
 
 **Use it when** you build or run Docker containers. Docker keeps old files and rarely deletes them by itself.
 
+Click a number at the top, such as **Images** or **App data**, to jump to the section where you can clean it. The
+section is outlined for a moment.
+
 Click **Free up** to remove what is safe: temporary build files and old image leftovers. To go further, tick
 items in the sections below it.
 
@@ -275,13 +278,17 @@ items in the sections below it.
 | --- | --- | --- | --- |
 | Temporary build files | Build cache | Safe | The next build takes longer and downloads its packages again |
 | Old image leftovers | Dangling images | Safe | Nothing. The newer version stays |
-| Stopped containers | Exited containers | Check first | You cannot start them again, and files saved only inside them are lost |
+| Containers and their images | Containers | Check first | Running ones are stopped first. Files saved only inside them are lost. App data in volumes stays |
 | Images not in use | Unused images | Check first | Docker downloads them again. Images you built must be built again |
 | Networks not in use | Unused networks | Check first | Docker Compose creates its networks again. Ones you made by hand must be made again |
 | App data not in use | Dangling volumes | Deletes data | The data, often a database, is gone for good |
 
 **Does it affect anything else?** No. It changes only Docker. Your personal files, other apps and your system are not
-touched, and running containers are never removed.
+touched, and running containers are removed only if you tick them.
+
+**To remove one app or a whole project,** use **Containers and their images**. Tick a project to take all its containers and
+images, one container to take it and its image, or a single image. Docker cannot delete an image while a container uses
+it, so ticking an image also ticks its containers. An image that other containers share is kept unless you tick them too.
 
 ### 5. Developer caches
 

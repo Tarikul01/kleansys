@@ -19,6 +19,8 @@ pub struct Overview {
     unavailable: Option<String>,
     usage: Vec<UsageRow>,
     containers: Vec<Container>,
+    /// Images that a container uses, running or not.
+    used_images: Vec<Image>,
     dangling_images: Vec<Image>,
     unused_images: Vec<Image>,
     volumes: Vec<Volume>,
@@ -36,10 +38,16 @@ struct UsageRow {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Container {
     id: String,
     name: String,
     image: String,
+    image_id: String,
+    /// The Docker Compose project it belongs to.
+    project: Option<String>,
+    /// Has to be stopped before it can be removed.
+    running: bool,
     status: String,
     size: u64,
 }
@@ -94,6 +102,8 @@ struct RawContainer {
     state: String,
     #[serde(rename = "Size", default)]
     size: String,
+    #[serde(rename = "Labels", default)]
+    labels: String,
 }
 
 #[derive(Deserialize)]
@@ -227,11 +237,14 @@ fn overview() -> Result<Overview, String> {
         })
         .collect();
 
+    let image_of = container_images(&bin)?;
     let containers =
         json_rows::<RawContainer>(&ask(&bin, &["ps", "-a", "-s", "--no-trunc", "--format", "{{json .}}"])?)
             .into_iter()
-            .filter(|c| matches!(c.state.as_str(), "exited" | "created" | "dead"))
             .map(|c| Container {
+                image_id: image_of.get(&c.id).cloned().unwrap_or_default(),
+                project: label(&c.labels, "com.docker.compose.project"),
+                running: !matches!(c.state.as_str(), "exited" | "created" | "dead"),
                 id: c.id,
                 name: c.names,
                 image: c.image,
@@ -252,18 +265,20 @@ fn overview() -> Result<Overview, String> {
         .map(|v| (v.name, parse_size(&v.size)))
         .collect();
 
-    let used = used_images(&bin)?;
+    let used: HashSet<String> = image_of.into_values().collect();
     let images = |dangling: &str| -> Result<Vec<Image>, String> {
         Ok(json_rows::<RawImage>(&ask(
             &bin,
             &["images", "--no-trunc", "--filter", dangling, "--format", "{{json .}}"],
         )?)
         .into_iter()
-        .filter(|i| !used.contains(&i.id))
         .map(|i| to_image(i, &own))
         .collect())
     };
-    let (dangling_images, unused_images) = (images("dangling=true")?, images("dangling=false")?);
+    let is_used = |i: &Image| used.contains(&i.id);
+    let (mut used_images, unused_images): (Vec<_>, Vec<_>) = images("dangling=false")?.into_iter().partition(is_used);
+    let (used_untagged, dangling_images): (Vec<_>, Vec<_>) = images("dangling=true")?.into_iter().partition(is_used);
+    used_images.extend(used_untagged);
 
     let volumes = json_rows::<RawVolume>(&ask(
         &bin,
@@ -281,6 +296,7 @@ fn overview() -> Result<Overview, String> {
         unavailable: None,
         usage,
         containers,
+        used_images,
         dangling_images,
         unused_images,
         volumes,
@@ -306,16 +322,20 @@ fn to_image(i: RawImage, own: &HashMap<String, u64>) -> Image {
     }
 }
 
-/// Image ids referenced by any container, running or not.
-fn used_images(bin: &str) -> Result<HashSet<String>, String> {
+/// The image id of every container, running or not, by container id.
+fn container_images(bin: &str) -> Result<HashMap<String, String>, String> {
     let ids = ask(bin, &["ps", "-aq", "--no-trunc"])?;
     let ids: Vec<&str> = ids.lines().collect();
     if ids.is_empty() {
-        return Ok(HashSet::new());
+        return Ok(HashMap::new());
     }
-    let mut args = vec!["inspect", "--type", "container", "--format", "{{.Image}}"];
+    let mut args = vec!["inspect", "--type", "container", "--format", "{{.Id}} {{.Image}}"];
     args.extend(ids);
-    Ok(ask(bin, &args)?.lines().map(String::from).collect())
+    Ok(ask(bin, &args)?
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(container, image)| (container.to_string(), image.trim().to_string()))
+        .collect())
 }
 
 fn unused_networks(bin: &str) -> Result<Vec<Network>, String> {
@@ -348,29 +368,72 @@ fn valid_reference(r: &str) -> bool {
 /// Remove each object separately so that one failure does not hide the others.
 /// No command uses --force: docker refuses anything that is in use.
 async fn remove_each(app: &AppHandle, verb: &[&str], refs: Vec<String>) -> Result<usize, String> {
-    if let Some(bad) = refs.iter().find(|r| !valid_reference(r)) {
-        return Err(format!("invalid Docker reference: {bad:?}"));
-    }
-    let bin = docker()?;
+    check_references(&refs)?;
     let total = refs.len();
+    summary(total, try_each(app, verb, refs).await?)
+}
+
+fn check_references(refs: &[String]) -> Result<(), String> {
+    match refs.iter().find(|r| !valid_reference(r)) {
+        Some(bad) => Err(format!("invalid Docker reference: {bad:?}")),
+        None => Ok(()),
+    }
+}
+
+/// Run `verb` on each object and return the errors.
+async fn try_each(app: &AppHandle, verb: &[&str], refs: Vec<String>) -> Result<Vec<String>, String> {
+    let bin = docker()?;
     let mut errors = Vec::new();
     for r in refs {
         let mut args: Vec<String> = verb.iter().map(|s| s.to_string()).collect();
         args.push(r);
         let done = runner::stream(app, &bin, &args, None).await?;
-        if !done.success() {
+        if !done.success() && !already_gone(&done.error()) {
             errors.push(done.error());
         }
     }
+    Ok(errors)
+}
+
+/// Containers started with `--rm` remove themselves once they are stopped.
+fn already_gone(error: &str) -> bool {
+    error.contains("No such container") || (error.contains("removal of container") && error.contains("in progress"))
+}
+
+fn summary(total: usize, errors: Vec<String>) -> Result<usize, String> {
     match errors.first() {
         None => Ok(total),
         Some(first) => Err(format!("{} of {total} could not be removed: {first}", errors.len())),
     }
 }
 
+/// Stop the containers in `stop`, then remove `containers`, then `images`.
+/// Docker refuses to remove a container that was started after the user was
+/// asked, and an image that another container still uses. Volumes stay.
 #[tauri::command]
-pub async fn docker_remove_containers(app: AppHandle, ids: Vec<String>) -> Result<usize, String> {
-    remove_each(&app, &["container", "rm"], ids).await
+pub async fn docker_remove_apps(
+    app: AppHandle,
+    stop: Vec<String>,
+    containers: Vec<String>,
+    images: Vec<String>,
+) -> Result<usize, String> {
+    for refs in [&stop, &containers, &images] {
+        check_references(refs)?;
+    }
+    if !stop.is_empty() {
+        // One command, so that they stop at the same time. A container that does
+        // not stop is reported when its removal is refused.
+        let args: Vec<String> = ["container", "stop"]
+            .map(String::from)
+            .into_iter()
+            .chain(stop)
+            .collect();
+        runner::stream(&app, &docker()?, &args, None).await?;
+    }
+    let total = containers.len() + images.len();
+    let mut errors = try_each(&app, &["container", "rm"], containers).await?;
+    errors.extend(try_each(&app, &["image", "rm"], images).await?);
+    summary(total, errors)
 }
 
 #[tauri::command]
@@ -432,6 +495,15 @@ mod tests {
         for bad in ["-f", "--all", "", "a b", "a;b", "$(x)"] {
             assert!(!valid_reference(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn self_removing_containers_are_not_errors() {
+        assert!(already_gone("Error response from daemon: No such container: abc"));
+        assert!(already_gone(
+            "Error response from daemon: removal of container abc is already in progress"
+        ));
+        assert!(!already_gone("cannot remove container \"abc\": container is running"));
     }
 
     #[test]

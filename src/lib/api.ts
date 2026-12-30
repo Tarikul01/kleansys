@@ -74,10 +74,21 @@ export type ScanReport = { items: CleanItem[]; notes: string[] };
 export type CleanResult = { id: string; label: string; ok: boolean; freed: number; message: string };
 
 export type DockerImage = { id: string; reference: string; repository: string; tag: string; size: number; own: number; created: string };
+export type DockerContainer = {
+  id: string;
+  name: string;
+  image: string;
+  imageId: string;
+  project: string | null;
+  running: boolean;
+  status: string;
+  size: number;
+};
 export type DockerOverview = {
   unavailable: string | null;
   usage: { kind: string; total: number; active: number; size: number; reclaimable: number }[];
-  containers: { id: string; name: string; image: string; status: string; size: number }[];
+  containers: DockerContainer[];
+  usedImages: DockerImage[];
   danglingImages: DockerImage[];
   unusedImages: DockerImage[];
   volumes: { name: string; project: string | null; size: number | null }[];
@@ -142,7 +153,8 @@ export const api = {
   closeBlocking: (id: string) => invoke<void>("close_blocking_program", { id }),
 
   docker: () => invoke<DockerOverview>("docker_overview"),
-  removeContainers: (ids: string[]) => invoke<number>("docker_remove_containers", { ids }),
+  /** Stops, then removes containers, then images. */
+  removeApps: (stop: string[], containers: string[], images: string[]) => invoke<number>("docker_remove_apps", { stop, containers, images }),
   removeImages: (references: string[]) => invoke<number>("docker_remove_images", { references }),
   removeVolumes: (names: string[], confirmation: string) => invoke<number>("docker_remove_volumes", { names, confirmation }),
   pruneNetworks: () => invoke<string>("docker_prune_networks"),

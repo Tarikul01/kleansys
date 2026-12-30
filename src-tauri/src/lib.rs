@@ -110,7 +110,7 @@ pub fn run() {
             apps::plan_uninstall,
             apps::uninstall_app,
             docker::docker_overview,
-            docker::docker_remove_containers,
+            docker::docker_remove_apps,
             docker::docker_remove_images,
             docker::docker_remove_volumes,
             docker::docker_prune_networks,

@@ -2,7 +2,7 @@
 //! or downloads again is listed: no virtualenvs, settings or local history.
 
 #[cfg(unix)]
-use crate::cleaner::Action;
+use crate::cleaner::{Action, Target};
 use crate::cleaner::{Group, Item, Risk};
 use crate::fsutil::{self, Program, Running};
 #[cfg(unix)]
@@ -11,6 +11,8 @@ use rayon::prelude::*;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::time::{Duration, SystemTime};
 #[cfg(unix)]
 use walkdir::WalkDir;
 
@@ -305,40 +307,54 @@ pub fn scan(home: &Path, running: &Running) -> Vec<Item> {
     items
 }
 
-/// Projects may link into the pnpm store, so let pnpm decide what is unused.
-/// Files with a single link are the ones no project on this disk refers to.
+/// Files this new may belong to an install that has not linked them yet.
 #[cfg(unix)]
-fn pnpm_store(home: &Path) -> Option<Item> {
-    let store = home.join(".local/share/pnpm/store");
-    let pnpm = runner::find_tool("pnpm")?;
-    let (mut bytes, mut count) = (0, 0);
-    for version in fsutil::children(&store) {
+const PNPM_SETTLED: Duration = Duration::from_secs(60 * 60);
+
+/// Files in the pnpm store that no project links to, and their size. Every
+/// major version of pnpm has its own folder in the store: v3, v10, v11…
+#[cfg(unix)]
+pub fn pnpm_unused(store: &Path) -> (Vec<Target>, u64) {
+    let now = SystemTime::now();
+    let (mut targets, mut bytes) = (Vec::new(), 0);
+    for version in fsutil::children(store) {
         for entry in WalkDir::new(version.join("files"))
             .follow_links(false)
             .into_iter()
             .flatten()
         {
-            if let Ok(m) = entry.metadata() {
-                if m.is_file() && m.nlink() == 1 {
-                    bytes += m.blocks() * 512;
-                    count += 1;
-                }
+            let Ok(m) = entry.metadata() else { continue };
+            let settled = m
+                .modified()
+                .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > PNPM_SETTLED));
+            if m.is_file() && m.nlink() == 1 && settled {
+                bytes += m.blocks() * 512;
+                targets.push(Target {
+                    path: entry.into_path(),
+                    root: store.to_path_buf(),
+                });
             }
         }
     }
-    (count > 0).then(|| {
+    (targets, bytes)
+}
+
+#[cfg(unix)]
+fn pnpm_store(home: &Path) -> Option<Item> {
+    let store = home.join(".local/share/pnpm/store");
+    let (unused, bytes) = pnpm_unused(&store);
+    (!unused.is_empty()).then(|| {
         Item::new(
             "pnpm-store",
             JS,
             "pnpm packages no project uses",
-            Action::Tool {
-                program: pnpm,
-                args: vec!["store".into(), "prune".into()],
+            Action::PnpmStore {
+                pnpm: runner::find_tool("pnpm"),
+                store: store.clone(),
             },
         )
-        .describe("Left behind by projects you updated or deleted. Runs pnpm store prune.")
-        .sized(bytes, count)
-        .estimated()
+        .describe("Left behind by older pnpm versions and by projects you updated or deleted. pnpm downloads them again if needed.")
+        .sized(bytes, unused.len())
         .preview([store.display().to_string()])
     })
 }
@@ -386,6 +402,40 @@ mod tests {
         let has = |s: &str| all.iter().any(|p| p.contains(s));
         assert!(has("pypoetry/cache") && has("/caches/") && has("CachedData") && has("_cacache"));
         assert!(!has("virtualenvs") && !has("LocalHistory") && !has("User") && !has("_npx"));
+    }
+
+    #[test]
+    fn pnpm_store_of_every_version_is_cleaned() {
+        let home = crate::safety::test_home().join("dev-pnpm");
+        let store = home.join(".local/share/pnpm/store");
+        let old = SystemTime::now() - Duration::from_secs(24 * 60 * 60);
+        let add = |name: &str, modified: SystemTime| {
+            let p = store.join(name);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, "x").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(modified)
+                .unwrap();
+            p
+        };
+        let unused = [add("v3/files/00/a", old), add("v10/files/00/b", old)];
+        let kept = [
+            add("v10/files/00/linked", old),
+            add("v11/files/00/new", SystemTime::now()),
+            add("v11/index.db", old),
+        ];
+        fs::hard_link(&kept[0], home.join("project")).unwrap();
+
+        let item = pnpm_store(&home).unwrap();
+        assert_eq!(item.view.count, 2);
+        let freed = crate::cleaner::apply(Action::Delete(pnpm_unused(&store).0)).unwrap();
+        assert_eq!(freed, item.view.size);
+        assert!(unused.iter().all(|p| !p.exists()));
+        assert!(kept.iter().all(|p| p.exists()));
+        assert!(pnpm_store(&home).is_none());
     }
 
     #[test]

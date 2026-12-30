@@ -41,7 +41,25 @@ export function Page({ title, subtitle, actions, children }: { title: string; su
   );
 }
 
-export function Panel({ title, detail, actions, children, className = "" }: {
+let marks: Animation[] = [];
+
+/** Scroll to the first of the panels with these ids and outline all of them for a moment. */
+export function showPanels(...ids: string[]) {
+  const panels = ids.flatMap((id) => document.getElementById(id) ?? []);
+  const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  panels[0]?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+  // Keyboard and screen reader users continue from there.
+  panels[0]?.focus({ preventScroll: true });
+  const outline = "0 0 0 2px var(--color-accent)";
+  for (const mark of marks) mark.cancel();
+  marks = panels.map((panel) =>
+    panel.animate([{ boxShadow: outline }, { boxShadow: outline, offset: 0.8 }, { boxShadow: "0 0 0 2px transparent" }], 3500),
+  );
+}
+
+export function Panel({ id, title, detail, actions, children, className = "" }: {
+  /** Lets `showPanels` find it. */
+  id?: string;
   title?: ReactNode;
   detail?: ReactNode;
   actions?: ReactNode;
@@ -49,7 +67,7 @@ export function Panel({ title, detail, actions, children, className = "" }: {
   className?: string;
 }) {
   return (
-    <section className={`rounded-lg bg-panel ${className}`}>
+    <section id={id} tabIndex={id ? -1 : undefined} className={`scroll-mt-6 rounded-lg bg-panel ${className}`}>
       {title && (
         <div className="flex items-center justify-between gap-4 px-4 pt-3.5 pb-2.5">
           <div>

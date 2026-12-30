@@ -1,13 +1,14 @@
-import { AlertTriangle, Eye, RefreshCw, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, Container, Eye, RefreshCw, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { CleanerPanel } from "../components/CleanerPanel";
 import { Donut } from "../components/Donut";
 import { Gauge } from "../components/Gauge";
-import { Button, Check, Dialog, Empty, Notice, Page, Panel, Tabs } from "../components/ui";
+import { Button, Check, Dialog, Empty, Notice, Page, Panel, showPanels, Tabs } from "../components/ui";
 import { api, type DockerImage, type DockerOverview } from "../lib/api";
 import { bytes, plural, sum } from "../lib/format";
 import { useSelection, useTask } from "../lib/hooks";
 import { isWindows } from "../lib/platform";
+import { DockerApps, type DockerPick, imageName, shortId as short } from "./DockerApps";
 
 export function Developer({ active }: { active: boolean }) {
   const [tab, setTab] = useState<"docker" | "caches">("docker");
@@ -38,8 +39,9 @@ function RiskLabel({ risk }: { risk: Risk }) {
 }
 
 /** Heading of a section: a plain name, the risk, and what removing it changes. */
-type About = { title: string; risk: Risk; docker: string; what: string; effect: string };
+type About = { id: string; title: string; risk: Risk; docker: string; what: string; effect: string };
 const heading = (a: About) => ({
+  id: a.id,
   title: <span className="flex flex-wrap items-center gap-x-3 gap-y-1">{a.title} <RiskLabel risk={a.risk} /></span>,
   detail: (
     <>
@@ -50,6 +52,7 @@ const heading = (a: About) => ({
 });
 
 const BUILD: About = {
+  id: "docker-build",
   title: "Temporary build files",
   risk: "safe",
   docker: "build cache",
@@ -57,6 +60,7 @@ const BUILD: About = {
   effect: "nothing stops working. The next build takes longer and downloads its packages again.",
 };
 const LEFTOVERS: About = {
+  id: "docker-leftovers",
   title: "Old image leftovers",
   risk: "safe",
   docker: "dangling images",
@@ -64,13 +68,15 @@ const LEFTOVERS: About = {
   effect: "nothing stops working. The newer version stays.",
 };
 const CONTAINERS: About = {
-  title: "Stopped containers",
+  id: "docker-containers",
+  title: "Containers and their images",
   risk: "check",
-  docker: "exited containers",
-  what: "Apps that ran in Docker and are not running now.",
-  effect: "you cannot start that container again, and files saved only inside it are lost. Its image and its data storage stay.",
+  docker: "containers",
+  what: "Every app in Docker, running or stopped, with the image it was made from. Tick a project or a container to include its images, or tick a single image. An image can only go together with the containers that use it.",
+  effect: "running containers are stopped first, and files saved only inside a container are lost. App data stays and moves to \"App data not in use\" below.",
 };
 const IMAGES: About = {
+  id: "docker-images",
   title: "Images not in use",
   risk: "check",
   docker: "unused images",
@@ -78,6 +84,7 @@ const IMAGES: About = {
   effect: "Docker downloads it again when you need it. An image you built yourself must be built again. Images share files, so less space may be freed than their sizes suggest.",
 };
 const NETWORKS: About = {
+  id: "docker-networks",
   title: "Networks not in use",
   risk: "check",
   docker: "unused networks",
@@ -85,6 +92,7 @@ const NETWORKS: About = {
   effect: "Docker Compose creates its networks again. A network you made by hand must be made again.",
 };
 const VOLUMES: About = {
+  id: "docker-volumes",
   title: "App data not in use",
   risk: "data",
   docker: "dangling volumes",
@@ -92,7 +100,7 @@ const VOLUMES: About = {
   effect: "that data is gone for good. Keep it if you are not sure.",
 };
 
-type Pending = { title: string; label: string; done: string; body: ReactNode; run: () => Promise<unknown> };
+type Pending = { danger?: boolean; title: string; label: string; done: string; body: ReactNode; run: () => Promise<unknown> };
 
 function Docker({ active }: { active: boolean }) {
   const [data, setData] = useState<DockerOverview | null>(null);
@@ -153,7 +161,7 @@ function Docker({ active }: { active: boolean }) {
       done: `${plural(images.length, "image")} removed`,
       body: (
         <>
-          <NameList names={images.map((i) => (i.reference === i.id ? short(i.id) : i.reference))} />
+          <NameList names={images.map(imageName)} />
           <Effect about={about} />
         </>
       ),
@@ -173,8 +181,50 @@ function Docker({ active }: { active: boolean }) {
   const leftovers = Math.min(unused("Images"), sum(data.danglingImages, (i) => i.own));
   const space: Record<Risk, number> = {
     safe: buildFiles + leftovers,
-    check: sum(data.containers, (c) => c.size) + unused("Images") - leftovers,
+    check: sum(data.containers.filter((c) => !c.running), (c) => c.size) + unused("Images") - leftovers,
     data: sum(data.volumes, (v) => v.size ?? 0),
+  };
+
+  const inUse =
+    sum(data.usage.filter((u) => u.kind === "Images"), (u) => u.size - u.reclaimable) + sum(data.containers.filter((c) => c.running), (c) => c.size);
+
+  const askApps = ({ containers, images, imageCount, size }: DockerPick) => {
+    const running = containers.filter((c) => c.running);
+    const what = plural(containers.length, "container") + (imageCount > 0 ? ` and ${plural(imageCount, "image")}` : "");
+    setPending({
+      title: `Remove ${what}?`,
+      label: running.length > 0 ? "Stop and remove" : "Remove",
+      danger: true,
+      done: `${what} removed`,
+      body: (
+        <>
+          {running.length > 0 && <p>{plural(running.length, "container")} still running. The apps in them stop working.</p>}
+          <NameList names={[...containers.map((c) => `${c.name}${c.running ? " (running)" : ""}`), ...images.map((i) => `image ${imageName(i)}`)]} />
+          <p className="text-muted">
+            Frees up to {bytes(size)}. Files saved only inside these containers are lost. App data in volumes stays. Images you built yourself must be built again.
+          </p>
+        </>
+      ),
+      run: () => api.removeApps(running.map((c) => c.id), containers.map((c) => c.id), images.map((i) => i.reference)),
+    });
+  };
+  // Where each number on top can be cleaned, in page order. With nothing to
+  // clean, the last resort still explains why.
+  const filled = (...places: [About, boolean][]) => places.filter(([, has]) => has).map(([about]) => about);
+  const leftoverImages = data.danglingImages.length > 0;
+  const unusedImages = data.unusedImages.length > 0;
+  const places = {
+    Images: [filled([LEFTOVERS, leftoverImages], [CONTAINERS, data.usedImages.length > 0], [IMAGES, unusedImages]), IMAGES],
+    Containers: [[], CONTAINERS],
+    "Local Volumes": [[], VOLUMES],
+    "Build Cache": [[], BUILD],
+    safe: [filled([BUILD, buildFiles > 0], [LEFTOVERS, leftoverImages]), BUILD],
+    check: [filled([CONTAINERS, data.containers.some((c) => !c.running)], [IMAGES, unusedImages]), IMAGES],
+    data: [[], VOLUMES],
+  } satisfies Record<string, [About[], About]>;
+  const show = (place: string) => {
+    const [found, otherwise] = places[place as keyof typeof places] ?? [[], CONTAINERS];
+    showPanels(...(found.length > 0 ? found : [otherwise]).map((a) => a.id));
   };
 
   const askBuildFiles = () =>
@@ -214,7 +264,7 @@ function Docker({ active }: { active: boolean }) {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title="Space Docker uses" actions={refresh}>
-          <Donut label="Space Docker uses" caption="in total" segments={segments(data.usage)} />
+          <Donut label="Space Docker uses" caption="in total" segments={segments(data.usage, show)} />
         </Panel>
         <Panel title="Space you can free">
           <div className="flex items-center gap-4 px-4 pb-4">
@@ -227,13 +277,13 @@ function Docker({ active }: { active: boolean }) {
               criticalAt={101}
             />
             <div className="flex min-w-0 flex-1 flex-col gap-3">
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col">
                 {(["safe", "check", "data"] as const).map((risk) => (
-                  <li key={risk} className="flex items-center justify-between gap-3">
-                    <RiskLabel risk={risk} />
-                    <span className="whitespace-nowrap tabular-nums">{bytes(space[risk])}</span>
-                  </li>
+                  <Jump key={risk} size={space[risk]} onClick={() => show(risk)}><RiskLabel risk={risk} /></Jump>
                 ))}
+                <Jump size={inUse} onClick={() => show("Containers")}>
+                  <span className="inline-flex items-center gap-1.5 text-xs text-muted"><Container size={14} /> Used by containers</span>
+                </Jump>
               </ul>
               <Button tone="primary" className="py-2.5!" busy={busy === "act"} disabled={locked || (space.safe === 0 && data.danglingImages.length === 0)} onClick={askSafe}>
                 {busy !== "act" && <Sparkles size={16} />} {space.safe > 0 ? `Free up ${bytes(space.safe)}` : data.danglingImages.length > 0 ? "Remove leftovers" : "Nothing to free safely"}
@@ -244,7 +294,7 @@ function Docker({ active }: { active: boolean }) {
       </div>
 
       <Notice kind="info">
-        Cleaning here changes only Docker. Your personal files, your other apps and {isWindows ? "Windows" : "Linux"} are not touched, and running containers are never removed.
+        Cleaning here changes only Docker. Your personal files, your other apps and {isWindows ? "Windows" : "Linux"} are not touched, and running containers are only removed if you tick them.
       </Notice>
 
       <Panel
@@ -269,35 +319,7 @@ function Docker({ active }: { active: boolean }) {
         shared
         onRemove={(rows) => askImages(rows, LEFTOVERS)}
       />
-      <SelectTable
-        about={CONTAINERS}
-        empty="No stopped containers."
-        rows={data.containers}
-        id={(c) => c.id}
-        name={(c) => c.name}
-        size={(c) => c.size}
-        locked={locked}
-        columns={[
-          { head: "Name", cell: (c) => c.name },
-          { head: "Made from", cell: (c) => (c.image.startsWith("sha256:") ? `Replaced image ${short(c.image)}` : c.image) },
-          { head: "Status", cell: (c) => c.status, nowrap: true },
-          { head: "Size", cell: (c) => bytes(c.size), right: true },
-        ]}
-        onRemove={(rows) =>
-          setPending({
-            title: `Remove ${plural(rows.length, "stopped container")}?`,
-            label: "Remove containers",
-            done: `${plural(rows.length, "container")} removed`,
-            body: (
-              <>
-                <NameList names={rows.map((c) => c.name)} />
-                <Effect about={CONTAINERS} />
-              </>
-            ),
-            run: () => api.removeContainers(rows.map((c) => c.id)),
-          })
-        }
-      />
+      <DockerApps {...heading(CONTAINERS)} data={data} locked={locked} onRemove={askApps} />
       <SelectTable
         about={IMAGES}
         empty="Every image is used by a container."
@@ -340,7 +362,7 @@ function Docker({ active }: { active: boolean }) {
       </Panel>
       <SelectTable
         about={VOLUMES}
-        empty="No unused app data."
+        empty={data.usage.some((u) => u.kind === "Local Volumes" && u.size > 0) ? "All app data is used by containers. To delete it, remove its container first." : "No unused app data."}
         rows={data.volumes}
         id={(v) => v.name}
         name={(v) => v.name}
@@ -355,7 +377,7 @@ function Docker({ active }: { active: boolean }) {
       />
 
       {pending && (
-        <Dialog title={pending.title} confirmLabel={pending.label} onClose={() => setPending(null)} onConfirm={() => act(pending.done, pending.run)}>
+        <Dialog danger={pending.danger} title={pending.title} confirmLabel={pending.label} onClose={() => setPending(null)} onConfirm={() => act(pending.done, pending.run)}>
           {pending.body}
         </Dialog>
       )}
@@ -365,8 +387,6 @@ function Docker({ active }: { active: boolean }) {
     </>
   );
 }
-
-const short = (id: string) => id.replace("sha256:", "").slice(0, 12);
 
 function NameList({ names }: { names: string[] }) {
   return (
@@ -403,16 +423,30 @@ const KINDS: Record<string, { name: string; color: string }> = {
   "Local Volumes": { name: "App data", color: "var(--color-series-3)" },
   "Build Cache": { name: BUILD.title, color: "var(--color-series-4)" },
 };
-const segments = (usage: DockerOverview["usage"]) =>
+const segments = (usage: DockerOverview["usage"], show: (kind: string) => void) =>
   usage.map((u) => ({
     name: KINDS[u.kind]?.name ?? u.kind,
     color: KINDS[u.kind]?.color ?? "var(--color-muted)",
     size: u.size,
+    onSelect: () => show(u.kind),
     note: u.reclaimable > 0 ? `${bytes(u.reclaimable)} not in use` : u.size > 0 ? "All in use" : undefined,
   }));
 
 function Effect({ about }: { about: About }) {
   return <p className="text-muted">If you remove it: {about.effect}</p>;
+}
+
+/** A number that leads to the section where it can be cleaned. */
+function Jump({ size, onClick, children }: { size: number; onClick: () => void; children: ReactNode }) {
+  return (
+    <li>
+      <button type="button" title="Show where to clean this" onClick={onClick} className="group flex w-full items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-raised focus-visible:bg-raised">
+        <span className="min-w-0 flex-1">{children}</span>
+        <span className="whitespace-nowrap tabular-nums">{bytes(size)}</span>
+        <ArrowDown size={13} className="invisible shrink-0 text-accent group-hover:visible group-focus-visible:visible" />
+      </button>
+    </li>
+  );
 }
 
 function Line({ name, size }: { name: string; size: number }) {

@@ -49,13 +49,14 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | # | Requirement | Where | Status |
 | --- | --- | --- | --- |
 | C1 | Storage chart, with the share that is safe to free | `docker.rs`, `Developer.tsx` | Tested |
-| C2 | Stopped containers: remove selected or all | same | Tested |
+| C2 | Containers, running or stopped, by project with their images: remove a project, a container or an image | `docker.rs`, `DockerApps.tsx` | Tested (screen with real container data; the same Docker commands on throwaway containers) |
 | C3 | Dangling and unused tagged images listed separately | same | Tested |
 | C4 | Unused networks and build cache | same | Tested |
 | C4a | One button that removes only build cache and dangling images | `Developer.tsx` | Tested |
 | C4b | Plain names, a risk label and the effect of removal for every section | same | Tested |
+| C4c | Click a number in the charts to jump to its section, which is outlined | `Donut.tsx`, `Developer.tsx` | Tested |
 | C5 | Dangling volumes behind a red confirmation | same | Tested |
-| C6 | npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code, JetBrains caches | `devcache.rs` | Tested (npm end to end) |
+| C6 | npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, VS Code, JetBrains caches | `devcache.rs` | Tested (npm end to end; pnpm clean-up of old store versions by unit test) |
 
 ## D. Processes, services and startup
 

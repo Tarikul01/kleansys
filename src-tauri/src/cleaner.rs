@@ -98,6 +98,12 @@ pub enum Action {
         program: PathBuf,
         args: Vec<String>,
     },
+    /// Files in the pnpm store that no project links to.
+    #[cfg(unix)]
+    PnpmStore {
+        pnpm: Option<PathBuf>,
+        store: PathBuf,
+    },
     Privileged(PrivAction),
 }
 
@@ -114,7 +120,7 @@ impl Action {
                 }
             }
             #[cfg(unix)]
-            Self::Tool { .. } => return Err("can only be cleaned as a whole".into()),
+            Self::Tool { .. } | Self::PnpmStore { .. } => return Err("can only be cleaned as a whole".into()),
         }
         Ok(())
     }
@@ -526,6 +532,10 @@ async fn execute(app: &AppHandle, item: &Item) -> Result<u64, String> {
             Err(done.error())
         };
     }
+    #[cfg(unix)]
+    if let Action::PnpmStore { pnpm, store } = &item.action {
+        return clean_pnpm(app, pnpm.as_deref(), store.clone()).await;
+    }
     let (action, guard) = (item.action.clone(), item.guard);
     runner::log(app, Stream::Command, &format!("clean: {}", item.view.label));
     tauri::async_runtime::spawn_blocking(move || {
@@ -537,6 +547,33 @@ async fn execute(app: &AppHandle, item: &Item) -> Result<u64, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// `pnpm store prune` tidies pnpm's own index, but only for the store of the
+/// installed version. What older versions left behind is deleted here.
+#[cfg(unix)]
+async fn clean_pnpm(app: &AppHandle, pnpm: Option<&Path>, store: PathBuf) -> Result<u64, String> {
+    let blocking = |e: tauri::Error| e.to_string();
+    let path = store.clone();
+    let (_, before) = tauri::async_runtime::spawn_blocking(move || devcache::pnpm_unused(&path))
+        .await
+        .map_err(blocking)?;
+    if let Some(pnpm) = pnpm {
+        // Its output is in the terminal. If it fails, the files still go below.
+        let args = ["store", "prune"].map(String::from);
+        let _ = runner::stream(app, &pnpm.to_string_lossy(), &args, None).await;
+    }
+    runner::log(
+        app,
+        Stream::Command,
+        &format!("clean: unused files in {}", tilde(&store)),
+    );
+    tauri::async_runtime::spawn_blocking(move || {
+        apply(Action::Delete(devcache::pnpm_unused(&store).0))?;
+        Ok(before.saturating_sub(devcache::pnpm_unused(&store).1))
+    })
+    .await
+    .map_err(blocking)?
 }
 
 /// Perform a filesystem action; returns the bytes actually freed.
@@ -559,7 +596,7 @@ pub fn apply(action: Action) -> Result<u64, String> {
             (idle, false)
         }
         #[cfg(unix)]
-        Action::Tool { .. } => return Err("not a filesystem action".into()),
+        Action::Tool { .. } | Action::PnpmStore { .. } => return Err("not a filesystem action".into()),
         Action::Privileged(_) => return Err("not a filesystem action".into()),
     };
     let before = fsutil::measure(&paths_of(&targets)).bytes;

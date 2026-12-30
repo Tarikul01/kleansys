@@ -268,6 +268,14 @@ pub fn test_home() -> PathBuf {
     resolve(dir.path()).unwrap()
 }
 
+/// A program that is being started holds copies of all open files for a moment.
+/// Tests that start one, and tests that such copies would disturb, take turns.
+#[cfg(test)]
+pub fn starting_programs() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

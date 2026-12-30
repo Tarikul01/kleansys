@@ -10,7 +10,7 @@ A system monitor and cleaner for Windows, Ubuntu and Debian that deletes nothing
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fb8a0)](LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/Tarikul01/kleansys/total?label=downloads&color=2fb8a0)](https://github.com/Tarikul01/kleansys/releases)
-![Version 0.6.0](https://img.shields.io/badge/version-0.6.0-2fb8a0)
+![Version 0.7.0](https://img.shields.io/badge/version-0.7.0-2fb8a0)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
@@ -53,6 +53,7 @@ your normal user and asks for administrator rights only when an action needs the
 - 🐳 **Docker cleanup:** one button for what is safe to remove, and a plain explanation of everything else.
 - 🛠️ **Developer caches:** npm, pnpm, Yarn, pip, uv, Poetry, Cargo, Go, NuGet, Gradle, VS Code and JetBrains.
 - ⚙️ **Processes and services:** end processes, control system services and choose what starts when you log in.
+- 🔌 **Ports:** see which project, container or app uses a port such as 3000, and free it with one click.
 - 🔍 **Duplicate finder:** exact copies and files over 500 MB, moved to Trash.
 - 💻 **Nothing hidden:** a terminal drawer shows the output of cleanup commands as they run.
 
@@ -173,7 +174,8 @@ except that **Speed up** is only on Windows. Most pictures show Linux.
 | Clear npm, pip, Cargo or VS Code caches | [Developer caches](#5-developer-caches) |
 | Make Windows faster | [Speed up](#6-speed-up-windows) |
 | Stop a frozen app, or speed up login | [Processes and services](#7-processes-and-services) |
-| Find copies of the same photo or video | [Duplicate files](#8-duplicate-files) |
+| Fix "port 3000 is already in use" | [Ports](#8-ports) |
+| Find copies of the same photo or video | [Duplicate files](#9-duplicate-files) |
 
 ### 1. Dashboard
 
@@ -331,7 +333,28 @@ break programs.
 
 <img src="docs/images/startup.png" width="850" alt="Startup apps with a switch for each app">
 
-### 8. Duplicate files
+### 8. Ports
+
+<img src="docs/images/ports.png" width="850" alt="Ports grouped into projects, Docker containers, other apps and locked system ports">
+
+**Use it when** a project does not start because its port is already in use.
+
+1. Type the port, such as `3000`, in the search box. KleanSys shows what uses it, or tells you that it is free.
+2. Click **Stop** and confirm. If the program does not react, KleanSys offers to force it.
+
+| Group | What it holds | Can you stop it? |
+| --- | --- | --- |
+| Your projects | Development servers, with the project folder | Yes. Your files stay as they are |
+| Docker containers | Containers with a published port | Yes. The container and its data stay |
+| Other apps | Apps you opened, such as a code editor | Yes, after a warning. The app may close |
+| System ports | Programs of the system and of other users | No, they are locked |
+
+- **It is in use again right away:** a tool such as PM2 or nodemon started it again. Stop that tool instead.
+- **Your database is under System ports:** it was installed as a service. Stop it in
+  [Processes and services](#7-processes-and-services).
+- The list holds TCP ports that wait for connections, which are the ones that cause this error.
+
+### 9. Duplicate files
 
 <img src="docs/images/duplicates.png" width="850" alt="Duplicate files view with three identical files">
 
@@ -427,7 +450,7 @@ No. Package cleaning relies on APT and dpkg, and KleanSys is tested only on Ubun
 
 ## Project status
 
-KleanSys is at version 0.6.0. The Windows version is new. It passes its tests and
+KleanSys is at version 0.7.0. The Windows version is new. It passes its tests and
 a trial run on Windows Server 2025, but has not been tried on Windows 10 or 11 yet. The main features work, but some removals, such as old kernels, snaps and
 Flatpak runtimes, have not yet been tested on a real system.
 [Requirements and status](docs/REQUIREMENTS.md) lists what has been tested and what has not.

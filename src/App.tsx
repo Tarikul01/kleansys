@@ -1,4 +1,4 @@
-import { Activity, AppWindow, Boxes, BrushCleaning, Copy, Gauge as GaugeIcon, Rocket } from "lucide-react";
+import { Activity, AppWindow, Boxes, BrushCleaning, Cable, Copy, Gauge as GaugeIcon, Rocket } from "lucide-react";
 import { type ComponentType, useState } from "react";
 import { TerminalDrawer } from "./components/TerminalDrawer";
 import { Apps } from "./views/Apps";
@@ -6,6 +6,7 @@ import { Cleaner } from "./views/Cleaner";
 import { Dashboard } from "./views/Dashboard";
 import { Developer } from "./views/Developer";
 import { Duplicates } from "./views/Duplicates";
+import { Ports } from "./views/Ports";
 import { Services } from "./views/Services";
 import { SpeedUp } from "./views/SpeedUp";
 import { isWindows } from "./lib/platform";
@@ -18,6 +19,7 @@ const views = (): View[] => [
   { id: "developer", label: "Docker & dev tools", icon: Boxes, view: Developer },
   ...(isWindows ? [{ id: "speedup", label: "Speed up", icon: Rocket, view: SpeedUp }] : []),
   { id: "services", label: "Processes & services", icon: Activity, view: Services },
+  { id: "ports", label: "Ports", icon: Cable, view: Ports },
   { id: "duplicates", label: "Duplicate files", icon: Copy, view: Duplicates },
 ];
 

@@ -774,6 +774,7 @@ mod tests {
 
     #[test]
     fn cleans_contents_but_keeps_directory_and_new_files() {
+        let _turn = safety::starting_programs();
         let cache = safety::test_home().join("ct/.cache/app");
         fs::create_dir_all(cache.join("a")).unwrap();
         fs::write(cache.join("a/f"), vec![1u8; 8192]).unwrap();
@@ -797,6 +798,7 @@ mod tests {
 
     #[test]
     fn cleans_only_the_chosen_browser_parts() {
+        let _turn = safety::starting_programs();
         let home = safety::test_home().join("parts");
         let cache = home.join(".cache/BraveSoftware/Brave-Browser/Default");
         let config = home.join(".config/BraveSoftware/Brave-Browser");
@@ -829,6 +831,7 @@ mod tests {
 
     #[test]
     fn app_caches_leave_out_used_and_covered_ones() {
+        let _turn = safety::starting_programs();
         let home = safety::test_home().join("app-caches");
         let cache = home.join(".cache");
         for f in [
@@ -996,6 +999,7 @@ mod tests {
 
     #[test]
     fn open_sockets_and_reserved_names_are_not_idle() {
+        let _turn = safety::starting_programs();
         let d = tempfile::tempdir().unwrap();
         for f in ["stale", "held", "ssh-agent"] {
             fs::write(d.path().join(f), "x").unwrap();

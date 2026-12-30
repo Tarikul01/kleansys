@@ -6,6 +6,7 @@ mod docker;
 mod duplicates;
 mod fsutil;
 mod monitor;
+mod ports;
 #[cfg_attr(windows, path = "windows/privileged.rs")]
 mod privileged;
 mod processes;
@@ -117,6 +118,8 @@ pub fn run() {
             docker::docker_prune_build_cache,
             processes::list_processes,
             processes::signal_process,
+            ports::list_ports,
+            ports::stop_port,
             services::list_services,
             services::control_service,
             services::list_autostart,

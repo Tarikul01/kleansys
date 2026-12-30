@@ -351,7 +351,7 @@ fn unused_networks(bin: &str) -> Result<Vec<Network>, String> {
     .collect())
 }
 
-fn label(labels: &str, key: &str) -> Option<String> {
+pub fn label(labels: &str, key: &str) -> Option<String> {
     labels
         .split(',')
         .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))

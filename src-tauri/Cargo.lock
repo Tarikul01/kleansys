@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "kleansys"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "dunce",
  "kleansys-helper",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "kleansys-helper"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "nix",
  "serde",

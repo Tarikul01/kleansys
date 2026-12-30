@@ -384,6 +384,7 @@ mod tests {
         let start = |dir: &str| {
             let exe = d.path().join(dir).join("chrome");
             fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            let _turn = crate::safety::starting_programs();
             fs::copy("/bin/sleep", &exe).unwrap();
             std::process::Command::new(exe).arg("60").spawn().unwrap()
         };

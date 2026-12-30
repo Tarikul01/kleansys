@@ -65,6 +65,8 @@ What KleanSys must do, where each part lives, and how far it has been checked.
 | D1 | Searchable process table with SIGTERM and SIGKILL | `services.rs`, `Services.tsx` | SIGKILL tested; SIGTERM built |
 | D2 | systemd services: start, stop, enable, disable | same, `helper/` | Stop, start and disable tested; enable built |
 | D3 | Toggle entries in `~/.config/autostart` | same | Tested |
+| D4 | List listening TCP ports by project, container, app and system | `ports.rs`, `Ports.tsx` | Tested on Linux; on Windows only under Wine |
+| D5 | Free a port: ask first, then force; system ports refused | same | Tested on Linux with Node.js, a container and a program that ignores the request; on Windows only under Wine |
 
 ## E. Duplicate and large files
 

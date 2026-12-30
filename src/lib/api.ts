@@ -106,6 +106,24 @@ export type ProcessRow = {
   own: boolean;
 };
 
+export type PortKind = "project" | "container" | "app" | "system";
+export type PortRow = {
+  id: string;
+  port: number;
+  kind: PortKind;
+  /** The project, container or program; empty if the system hides it. */
+  name: string;
+  /** The program itself, or the image of a container. */
+  program: string;
+  folder: string | null;
+  command: string;
+  /** For a container, its Docker Compose project. */
+  user: string;
+  pids: number[];
+  /** Other computers can reach it. */
+  network: boolean;
+};
+
 export type ServiceVerb = "start" | "stop" | "enable" | "disable";
 export type ServiceRow = {
   unit: string;
@@ -162,6 +180,8 @@ export const api = {
 
   processes: () => invoke<ProcessRow[]>("list_processes"),
   signal: (p: ProcessRow, signal: "term" | "kill") => invoke<void>("signal_process", { pid: p.pid, started: p.started, signal }),
+  ports: () => invoke<PortRow[]>("list_ports"),
+  stopPort: (row: PortRow, force: boolean) => invoke<"freed" | "stillRunning" | "restarted">("stop_port", { port: row.port, id: row.id, force }),
   services: () => invoke<ServiceRow[]>("list_services"),
   controlService: (unit: string, verb: ServiceVerb) => invoke<void>("control_service", { unit, verb }),
   autostart: () => invoke<AutostartEntry[]>("list_autostart"),

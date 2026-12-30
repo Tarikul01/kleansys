@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "kleansys"
-version = "0.6.0"
+version = "0.7.0"
 description = "Lightweight system monitor and cleaner for Ubuntu, Debian and Windows"
 edition = "2021"
 rust-version = "1.85"
@@ -45,6 +45,7 @@ winapi-util = "0.1.11"
 winreg = "0.56"
 windows = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
